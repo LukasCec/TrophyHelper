@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { decodeEntities, fail, failFrom, fetchText } from "@/lib/steam";
 
 type Guide = {
-  id: string; title: string; author: string; description: string; rating: number; image: string; snippet?: string;
+  id: string; title: string; author: string; description: string; rating: number; image: string; text?: string;
 };
 
 async function list(appId: string, q: string, lang: string): Promise<Guide[]> {
@@ -28,112 +28,61 @@ async function list(appId: string, q: string, lang: string): Promise<Guide[]> {
   return guides;
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/[’'`]/g, "'").replace(/\s+/g, " ");
-
-const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/**
- * Pozícia názvu achievementu v texte. Krátke / jednoslovné názvy ("Protected", "Blessed") sú bežné slová,
- * preto sa pri nich vyžaduje presný zápis (veľké písmeno) a celé slovo, nech sa nechytajú náhodné vety.
- */
-function findName(text: string, name: string): number {
-  const short = name.split(/\s+/).length < 2 || name.length < 12;
-  if (short) {
-    const m = new RegExp(`(?<![\\p{L}\\p{N}])${esc(name)}(?![\\p{L}\\p{N}])`, "u").exec(text);
-    return m ? m.index : -1;
-  }
-  return norm(text).indexOf(norm(name));
-}
-
-// Texty guidov sa držia v pamäti (jedna inštancia), aby sa každý guide stiahol zo Steamu len raz.
-const texts = new Map<string, { text: string; at: number }>();
-const TTL = 6 * 3600_000;
-
 async function guideText(id: string, lang: string): Promise<string | null> {
-  const key = `${id}|${lang}`;
-  const hit = texts.get(key);
-  if (hit && Date.now() - hit.at < TTL) return hit.text;
   try {
     const res = await fetch(`https://steamcommunity.com/sharedfiles/filedetails/?id=${id}&l=${lang}`, {
       headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0 Safari/537.36" },
       cache: "no-store",
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(7000),
     });
-    if (!res.ok) return null; // napr. 429 – nabudúce sa skúsi znova
+    if (!res.ok) return null;
     const html = await res.text();
     const body = html.split('class="subSection detailBox"').slice(1).map((x) => x.replace(/^[^<]*>/, "")).join(" ") || html;
-    const text = decodeEntities(body.replace(/<br\s*\/?>/gi, " ").replace(/<\/(div|p|li|h\d)>/gi, " "));
-    if (texts.size > 300) texts.clear();
-    texts.set(key, { text, at: Date.now() });
-    return text;
+    return decodeEntities(body.replace(/<br\s*\/?>/gi, " ").replace(/<\/(div|p|li|h\d)>/gi, " ")).slice(0, 120_000);
   } catch {
     return null;
   }
 }
 
-/** Nájde v texte guidu zmienku o achievemente a vráti okolitý úryvok. */
-async function mention(g: Guide, name: string, lang: string): Promise<Guide | null | "fail"> {
-  const text = await guideText(g.id, lang);
-  if (!text) return "fail";
-  const at = findName(text, name);
-  if (at < 0) return null;
-  const from = Math.max(0, at - 120);
-  const snippet = (from > 0 ? "…" : "") + text.slice(from, at + name.length + 280).trim() + "…";
-  return { ...g, snippet };
-}
-
-/** Spracuje položky s obmedzenou súbežnosťou, aby Steam neodpovedal 429. */
-async function pooled<T, R>(items: T[], size: number, fn: (x: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(size, items.length) }, async () => {
-      while (next < items.length) {
-        const i = next++;
-        out[i] = await fn(items[i]);
-      }
-    })
-  );
-  return out;
-}
-
-// Guidy hry zo Steamu. S `mention` hľadá v texte najlepších guidov zmienku o konkrétnom achievemente.
+/**
+ * index=1: texty najlepších guidov hry (jeden balík na hru). Klient v ňom hľadá achievementy sám,
+ * takže Steam dostane len pár požiadaviek na hru a deň (odpoveď sa drží v cache na CDN).
+ * inak: bežný zoznam guidov podľa hľadaného výrazu.
+ */
 export async function GET(req: NextRequest) {
   const appId = req.nextUrl.searchParams.get("appId") || "";
   const q = (req.nextUrl.searchParams.get("q") || "").trim().slice(0, 120);
-  const name = (req.nextUrl.searchParams.get("mention") || "").trim().slice(0, 120);
   const l = req.nextUrl.searchParams.get("lang") || "";
   const lang = ["english", "german", "russian", "spanish"].includes(l) ? l : "english";
   if (!/^\d{1,9}$/.test(appId)) return fail("bad_params", 400);
 
   try {
-    let guides: Guide[];
-    let scanned = 0, failed = 0;
-    if (name.length >= 3) {
-      const [a, b, c] = await Promise.all([
-        list(appId, name, lang).catch(() => []),
-        list(appId, "achievement", lang).catch(() => []),
-        list(appId, "100%", lang).catch(() => []),
-      ]);
-      const pool = new Map<string, Guide>();
-      for (const g of [...a, ...b, ...c]) if (!pool.has(g.id)) pool.set(g.id, g);
-      const ranked = [...pool.values()].sort((x, y) => y.rating - x.rating).slice(0, 12);
-      const found = (await pooled(ranked, 3, async (g) => {
-        const r = await mention(g, name, lang);
-        scanned++;
-        if (r === "fail") failed++;
-        return r === "fail" ? null : r;
-      })).filter(
-        (g): g is Guide => !!g
-      );
-      guides = found.sort((x, y) => y.rating - x.rating).slice(0, 6);
-    } else {
-      guides = (await list(appId, q, lang)).slice(0, 8);
+    if (req.nextUrl.searchParams.get("index") !== "1") {
+      const guides = (await list(appId, q, lang)).slice(0, 8);
+      return NextResponse.json({ guides }, { headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" } });
     }
-    const bad = scanned > 0 && failed === scanned;
+
+    const [a, b] = await Promise.all([list(appId, "achievement", lang), list(appId, "100%", lang).catch(() => [])]);
+    const pool = new Map<string, Guide>();
+    for (const g of [...a, ...b]) if (!pool.has(g.id)) pool.set(g.id, g);
+    const ranked = [...pool.values()].sort((x, y) => y.rating - x.rating).slice(0, 8);
+
+    let next = 0, failed = 0;
+    await Promise.all(
+      [0, 1].map(async () => {
+        while (next < ranked.length) {
+          const g = ranked[next++];
+          g.text = (await guideText(g.id, lang)) ?? undefined;
+          if (g.text === undefined) failed++;
+        }
+      })
+    );
+    const guides = ranked.filter((g) => g.text);
+    // úplný neúspech sa necachuje
+    const bad = ranked.length > 0 && guides.length === 0;
     return NextResponse.json(
-      { guides, scanned, failed },
-      { headers: { "Cache-Control": bad ? "no-store" : "public, s-maxage=3600, stale-while-revalidate=86400" } }
+      { guides, total: ranked.length, failed },
+      { headers: { "Cache-Control": bad ? "no-store" : "public, s-maxage=86400, stale-while-revalidate=604800" } }
     );
   } catch (e) {
     return failFrom(e);

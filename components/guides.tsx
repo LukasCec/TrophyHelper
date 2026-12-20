@@ -6,12 +6,34 @@ import { ExternalLink, RefreshCw, Search, Star, X } from "lucide-react";
 import clsx from "clsx";
 import { LANGS, useI18n, type Dict } from "@/lib/i18n";
 import { Button, Input, overlay } from "@/components/ui";
+import { findName, snippetAround } from "@/lib/guidematch";
 
 type Guide = { id: string; title: string; author: string; description: string; rating: number; image: string; snippet?: string };
 type Result = { status: "loading" | "done" | "error"; guides: Guide[]; error?: string };
 
 // Cache výsledkov počas session, aby sa Steam zbytočne nezaťažoval.
 const cache = new Map<string, Guide[]>();
+// balík textov najlepších guidov hry (jeden na hru a jazyk)
+const indexes = new Map<string, Promise<(Guide & { text: string })[]>>();
+
+function loadIndex(appId: number, lang: string) {
+  const key = `${appId}|${lang}`;
+  let p = indexes.get(key);
+  if (!p) {
+    p = fetch(`/api/guides?v=3&index=1&appId=${appId}&lang=${lang}`)
+      .then(async (r) => {
+        const j = await r.json();
+        if (!r.ok || (j.total > 0 && j.guides.length === 0)) throw new Error(j.code || "busy");
+        return j.guides as (Guide & { text: string })[];
+      })
+      .catch((e) => {
+        indexes.delete(key); // nabudúce skúsiť znova
+        throw e;
+      });
+    indexes.set(key, p);
+  }
+  return p;
+}
 
 export function GuidesDialog({
   appId, gameName, query, mention, title, trigger,
@@ -39,12 +61,25 @@ export function GuidesDialog({
       if (hit) return setRes({ status: "done", guides: hit });
       setRes({ status: "loading", guides: [] });
       try {
-        const param = byMention ? `mention=${encodeURIComponent(text)}` : `q=${encodeURIComponent(text)}`;
-        const r = await fetch(`/api/guides?v=2&appId=${appId}&${param}&lang=${steamLang}`);
-        const j = await r.json();
-        if (!r.ok || (j.scanned > 0 && j.failed === j.scanned)) throw new Error(j.code || "busy");
-        cache.set(key, j.guides);
-        if (mine === seq.current) setRes({ status: "done", guides: j.guides });
+        let guides: Guide[];
+        if (byMention) {
+          const idx = await loadIndex(appId, steamLang);
+          guides = [];
+          for (const g of idx) {
+            const at = findName(g.text, text);
+            if (at < 0) continue;
+            const { text: body, ...rest } = g;
+            guides.push({ ...rest, snippet: snippetAround(body, at, text.length) });
+          }
+          guides = guides.sort((a, b) => b.rating - a.rating).slice(0, 6);
+        } else {
+          const r = await fetch(`/api/guides?appId=${appId}&q=${encodeURIComponent(text)}&lang=${steamLang}`);
+          const j = await r.json();
+          if (!r.ok) throw new Error(j.code || "error");
+          guides = j.guides;
+        }
+        cache.set(key, guides);
+        if (mine === seq.current) setRes({ status: "done", guides });
       } catch (e) {
         if (mine === seq.current) setRes({ status: "error", guides: [], error: (e as Error).message });
       }
