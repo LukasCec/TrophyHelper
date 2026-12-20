@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
+import { accountsEnabled, getSteamId } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
-// Povie klientovi, či má server vlastný API kľúč (env STEAM_API_KEY).
+// Konfigurácia pre klienta: má server vlastný Steam kľúč, sú zapnuté účty a kto je prihlásený.
 export async function GET() {
-  return NextResponse.json({ serverKey: !!process.env.STEAM_API_KEY });
+  return NextResponse.json({
+    serverKey: !!process.env.STEAM_API_KEY,
+    dbEnabled: accountsEnabled(),
+    user: await getSteamId(),
+  });
 }

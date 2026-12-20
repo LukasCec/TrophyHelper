@@ -12,6 +12,16 @@ export const LANGS = {
 export type Lang = keyof typeof LANGS;
 
 const en = {
+  signIn: "Sign in with Steam",
+  signInHint: "Your progress, tracked games and notes are saved to your account and sync across devices.",
+  orLocal: "or use it locally without an account",
+  signInToSync: "Sign in to sync across devices",
+  signOut: "Sign out",
+  signOutConfirm: "Sign out? Your data stays saved in your account.",
+  syncSaved: "Saved to your account",
+  syncSaving: "Saving…",
+  syncError: "Sync failed – retrying",
+  authFailed: "Steam sign-in failed. Please try again.",
   percent: "{p}% of players",
   sortDefault: "Default order",
   sortRarest: "Rarest first",
@@ -101,6 +111,16 @@ const en = {
 export type Dict = typeof en;
 
 const de: Dict = {
+  signIn: "Mit Steam anmelden",
+  signInHint: "Dein Fortschritt, verfolgte Spiele und Notizen werden in deinem Konto gespeichert und geräteübergreifend synchronisiert.",
+  orLocal: "oder lokal ohne Konto nutzen",
+  signInToSync: "Anmelden für geräteübergreifende Synchronisierung",
+  signOut: "Abmelden",
+  signOutConfirm: "Abmelden? Deine Daten bleiben in deinem Konto gespeichert.",
+  syncSaved: "In deinem Konto gespeichert",
+  syncSaving: "Speichere…",
+  syncError: "Synchronisierung fehlgeschlagen – neuer Versuch",
+  authFailed: "Steam-Anmeldung fehlgeschlagen. Bitte erneut versuchen.",
   percent: "{p} % der Spieler",
   sortDefault: "Standardreihenfolge",
   sortRarest: "Seltenste zuerst",
@@ -189,6 +209,16 @@ const de: Dict = {
 };
 
 const ru: Dict = {
+  signIn: "Войти через Steam",
+  signInHint: "Прогресс, отслеживаемые игры и заметки сохраняются в аккаунте и синхронизируются между устройствами.",
+  orLocal: "или без аккаунта, только локально",
+  signInToSync: "Войти для синхронизации между устройствами",
+  signOut: "Выйти",
+  signOutConfirm: "Выйти? Данные останутся сохранёнными в аккаунте.",
+  syncSaved: "Сохранено в аккаунте",
+  syncSaving: "Сохранение…",
+  syncError: "Ошибка синхронизации – повторяем",
+  authFailed: "Не удалось войти через Steam. Попробуй ещё раз.",
   percent: "{p}% игроков",
   sortDefault: "По умолчанию",
   sortRarest: "Сначала редкие",
@@ -277,6 +307,16 @@ const ru: Dict = {
 };
 
 const es: Dict = {
+  signIn: "Iniciar sesión con Steam",
+  signInHint: "Tu progreso, juegos seguidos y notas se guardan en tu cuenta y se sincronizan entre dispositivos.",
+  orLocal: "o úsalo localmente sin cuenta",
+  signInToSync: "Inicia sesión para sincronizar entre dispositivos",
+  signOut: "Cerrar sesión",
+  signOutConfirm: "¿Cerrar sesión? Tus datos seguirán guardados en tu cuenta.",
+  syncSaved: "Guardado en tu cuenta",
+  syncSaving: "Guardando…",
+  syncError: "Error de sincronización: reintentando",
+  authFailed: "Falló el inicio de sesión con Steam. Inténtalo de nuevo.",
   percent: "{p} % de los jugadores",
   sortDefault: "Orden predeterminado",
   sortRarest: "Más raros primero",
@@ -365,6 +405,16 @@ const es: Dict = {
 };
 
 const sk: Dict = {
+  signIn: "Prihlásiť sa cez Steam",
+  signInHint: "Tvoj progres, sledované hry a poznámky sa ukladajú do účtu a synchronizujú medzi zariadeniami.",
+  orLocal: "alebo lokálne bez účtu",
+  signInToSync: "Prihlás sa pre synchronizáciu medzi zariadeniami",
+  signOut: "Odhlásiť sa",
+  signOutConfirm: "Odhlásiť sa? Dáta zostanú uložené v tvojom účte.",
+  syncSaved: "Uložené v účte",
+  syncSaving: "Ukladám…",
+  syncError: "Synchronizácia zlyhala – skúšam znova",
+  authFailed: "Prihlásenie cez Steam zlyhalo. Skús to znova.",
   percent: "{p} % hráčov",
   sortDefault: "Predvolené poradie",
   sortRarest: "Najvzácnejšie prvé",

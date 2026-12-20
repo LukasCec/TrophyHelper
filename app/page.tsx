@@ -5,11 +5,12 @@ import * as ToggleGroup from "@radix-ui/react-toggle-group";
 import clsx from "clsx";
 import {
   AlertCircle, ArrowRight, ArrowUpDown, BookOpen, Check, CheckCheck, ChevronDown, Eye, EyeOff, ExternalLink, Gem,
-  KeyRound, LayoutDashboard, Library as LibraryIcon, LogOut, Play, Plus, RefreshCw, Search, StickyNote, Target,
+  Cloud, CloudOff, KeyRound, LayoutDashboard, Library as LibraryIcon, LogIn, LogOut, Play, Plus, RefreshCw, Search, StickyNote, Target,
   Trophy, Undo2, X,
 } from "lucide-react";
 import { useStore, type Game, type Achievement, type Note, type Profile } from "@/lib/store";
 import { LANGS, useI18n, type Dict } from "@/lib/i18n";
+import { useAccountSync } from "@/lib/sync";
 import {
   Bar, Button, Check2, ConfirmDialog, Input, KeyDialog, LangMenu, Menu, MenuLink, MenuRadioGroup, MenuRadioItem,
   NoteDialog, Tip, normalizeUrl,
@@ -44,18 +45,30 @@ export default function Home() {
   const { t, lang } = useI18n();
   const [input, setInput] = useState("");
   const [keyInput, setKeyInput] = useState("");
-  const [serverKey, setServerKey] = useState(false);
+  const [cfg, setCfg] = useState<{ serverKey: boolean; dbEnabled: boolean; user: string | null } | null>(null);
+  const serverKey = !!cfg?.serverKey;
+  const user = cfg?.user ?? null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [view, setView] = useState<"tracked" | "library">("tracked");
   const [activeApp, setActiveApp] = useState<number | null>(null);
 
   useEffect(() => {
-    fetch("/api/config").then((r) => r.json()).then((j) => setServerKey(!!j.serverKey)).catch(() => {});
+    fetch("/api/config")
+      .then((r) => r.json())
+      .then((j) => setCfg({ serverKey: !!j.serverKey, dbEnabled: !!j.dbEnabled, user: j.user ?? null }))
+      .catch(() => setCfg({ serverKey: false, dbEnabled: false, user: null }));
+    const a = new URLSearchParams(location.search).get("auth");
+    if (a) {
+      if (a === "failed") setError(t("authFailed"));
+      history.replaceState(null, "", "/");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const { profile, library, tracked, achievements, done } = state;
   const gameById = useMemo(() => new Map(library.map((x) => [x.appId, x])), [library]);
+  const sync = useAccountSync({ ready, user, state, update });
 
   async function api<R>(url: string, key = state.apiKey): Promise<R> {
     const r = await fetch(url, { headers: { "x-steam-key": key } });
@@ -144,14 +157,62 @@ export default function Home() {
     }
   }
 
-  function logout() {
+  async function logout() {
+    if (user) {
+      await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+      setCfg((c) => (c ? { ...c, user: null } : c));
+    }
     reset();
     setInput("");
     setActiveApp(null);
     setView("tracked");
   }
 
-  if (!ready) return null;
+  // Po prihlásení cez Steam: doplní profil a knižnicu.
+  useEffect(() => {
+    if (!user || !sync.loaded) return;
+    if (profile?.steamId === user) {
+      if (library.length === 0 && (serverKey || state.apiKey))
+        loadLibrary(profile).catch((e) => setError((e as Error).message));
+      return;
+    }
+    (async () => {
+      setBusy(true);
+      try {
+        const r = await api<Omit<Profile, "input">>(`/api/resolve?input=${user}`);
+        const p: Profile = { steamId: r.steamId, name: r.name, avatar: r.avatar, url: r.url, input: user };
+        update((s) => ({ ...s, profile: p }));
+        if (serverKey || state.apiKey) await loadLibrary(p);
+        setView(tracked.length ? "tracked" : "library");
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setBusy(false);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, sync.loaded, profile?.steamId]);
+
+  // Sledované hry bez načítaných achievementov (napr. nové zariadenie) sa dotiahnu zo Steamu.
+  useEffect(() => {
+    if (!ready || !profile || (user && !sync.loaded)) return;
+    if (!serverKey && !state.apiKey) return;
+    const missing = tracked.filter((id) => !achievements[id]);
+    if (!missing.length) return;
+    (async () => {
+      for (const id of missing) await fetchAchievements(id).catch(() => {});
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, profile?.steamId, sync.loaded, tracked.length]);
+
+  if (!ready || !cfg) return null;
+
+  if (!profile && user)
+    return (
+      <main className="grid min-h-screen place-items-center text-subtle">
+        <RefreshCw className="size-5 animate-spin" />
+      </main>
+    );
 
   /* ---------- Úvodná obrazovka ---------- */
   if (!profile) {
@@ -165,8 +226,23 @@ export default function Home() {
           <h1 className="text-2xl font-semibold tracking-tight">TrophyHelper</h1>
           <p className="mt-2 leading-relaxed text-subtle">{t("tagline")}</p>
 
-          <form onSubmit={connect} className="mt-8 flex flex-col gap-3">
-            <Input autoFocus value={input} onChange={(e) => setInput(e.target.value)} placeholder={t("urlPlaceholder")} />
+          {cfg.dbEnabled && (
+            <div className="mt-8">
+              <a
+                href="/api/auth/steam/login"
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-foreground font-medium text-background transition-opacity hover:opacity-90"
+              >
+                <LogIn className="size-4" /> {t("signIn")}
+              </a>
+              <p className="mt-2.5 text-[13px] leading-relaxed text-subtle">{t("signInHint")}</p>
+              <div className="my-6 flex items-center gap-3 text-xs uppercase tracking-wider text-subtle">
+                <span className="h-px flex-1 bg-border" /> {t("orLocal")} <span className="h-px flex-1 bg-border" />
+              </div>
+            </div>
+          )}
+
+          <form onSubmit={connect} className={clsx("flex flex-col gap-3", cfg.dbEnabled ? "mt-0" : "mt-8")}>
+            <Input autoFocus={!cfg.dbEnabled} value={input} onChange={(e) => setInput(e.target.value)} placeholder={t("urlPlaceholder")} />
             {!serverKey && (
               <Input
                 type="password"
@@ -223,6 +299,18 @@ export default function Home() {
           </div>
         </a>
 
+        {cfg.dbEnabled &&
+          (user ? (
+            <div className="-mt-2 flex items-center gap-1.5 px-1 text-xs text-subtle">
+              {sync.status === "error" ? <CloudOff className="size-3.5 text-danger" /> : <Cloud className="size-3.5" />}
+              {t(sync.status === "error" ? "syncError" : sync.status === "saved" ? "syncSaved" : "syncSaving")}
+            </div>
+          ) : (
+            <a href="/api/auth/steam/login" className="-mt-2 flex items-center gap-1.5 px-1 text-xs text-accent hover:underline">
+              <LogIn className="size-3.5" /> {t("signInToSync")}
+            </a>
+          ))}
+
         <nav className="flex flex-col gap-0.5">
           <button className={navBtn(view === "tracked" && !activeApp)} onClick={() => { setView("tracked"); setActiveApp(null); }}>
             <LayoutDashboard className="size-4" /> {t("overview")}
@@ -273,11 +361,11 @@ export default function Home() {
             />
           )}
           <ConfirmDialog
-            title={t("logoutConfirm")}
-            confirmLabel={t("logout")}
+            title={user ? t("signOutConfirm") : t("logoutConfirm")}
+            confirmLabel={user ? t("signOut") : t("logout")}
             cancelLabel={t("cancel")}
             onConfirm={logout}
-            trigger={<Button variant="danger" size="sm" className="justify-start"><LogOut className="size-4" /> {t("logout")}</Button>}
+            trigger={<Button variant="danger" size="sm" className="justify-start"><LogOut className="size-4" /> {user ? t("signOut") : t("logout")}</Button>}
           />
           <div className="mt-1"><LangMenu /></div>
         </div>
