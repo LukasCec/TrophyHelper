@@ -12,6 +12,7 @@ export const LANGS = {
 export type Lang = keyof typeof LANGS;
 
 const en = {
+  guidesFallback: "No guide for this exact achievement – showing general achievement guides for the game.",
   findGuides: "Find guides",
   bestGuides: "Best 100% guides",
   guidesHint: "Top community guides from Steam, sorted by popularity.",
@@ -165,6 +166,7 @@ const en = {
 export type Dict = typeof en;
 
 const de: Dict = {
+  guidesFallback: "Kein Guide für genau diesen Erfolg – zeige allgemeine Erfolgs-Guides des Spiels.",
   findGuides: "Guides finden",
   bestGuides: "Beste 100%-Guides",
   guidesHint: "Beliebteste Community-Guides von Steam.",
@@ -317,6 +319,7 @@ const de: Dict = {
 };
 
 const ru: Dict = {
+  guidesFallback: "Гайда именно на это достижение нет – показаны общие гайды по достижениям игры.",
   findGuides: "Найти гайды",
   bestGuides: "Лучшие гайды на 100%",
   guidesHint: "Популярные гайды сообщества Steam.",
@@ -469,6 +472,7 @@ const ru: Dict = {
 };
 
 const es: Dict = {
+  guidesFallback: "No hay guía para este logro concreto: se muestran guías generales de logros del juego.",
   findGuides: "Buscar guías",
   bestGuides: "Mejores guías al 100%",
   guidesHint: "Guías de la comunidad de Steam más populares.",
@@ -621,6 +625,7 @@ const es: Dict = {
 };
 
 const sk: Dict = {
+  guidesFallback: "Na tento konkrétny achievement guide nie je – zobrazujem všeobecné guidy na achievementy hry.",
   findGuides: "Nájsť guidy",
   bestGuides: "Najlepšie guidy na 100 %",
   guidesHint: "Najpopulárnejšie komunitné guidy zo Steamu.",
