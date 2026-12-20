@@ -72,9 +72,9 @@ async function guideText(id: string, lang: string): Promise<string | null> {
 }
 
 /** Nájde v texte guidu zmienku o achievemente a vráti okolitý úryvok. */
-async function mention(g: Guide, name: string, lang: string): Promise<Guide | null> {
+async function mention(g: Guide, name: string, lang: string): Promise<Guide | null | "fail"> {
   const text = await guideText(g.id, lang);
-  if (!text) return null;
+  if (!text) return "fail";
   const at = findName(text, name);
   if (at < 0) return null;
   const from = Math.max(0, at - 120);
@@ -108,6 +108,7 @@ export async function GET(req: NextRequest) {
 
   try {
     let guides: Guide[];
+    let scanned = 0, failed = 0;
     if (name.length >= 3) {
       const [a, b, c] = await Promise.all([
         list(appId, name, lang).catch(() => []),
@@ -117,16 +118,22 @@ export async function GET(req: NextRequest) {
       const pool = new Map<string, Guide>();
       for (const g of [...a, ...b, ...c]) if (!pool.has(g.id)) pool.set(g.id, g);
       const ranked = [...pool.values()].sort((x, y) => y.rating - x.rating).slice(0, 12);
-      const found = (await pooled(ranked, 3, (g) => mention(g, name, lang))).filter(
+      const found = (await pooled(ranked, 3, async (g) => {
+        const r = await mention(g, name, lang);
+        scanned++;
+        if (r === "fail") failed++;
+        return r === "fail" ? null : r;
+      })).filter(
         (g): g is Guide => !!g
       );
       guides = found.sort((x, y) => y.rating - x.rating).slice(0, 6);
     } else {
       guides = (await list(appId, q, lang)).slice(0, 8);
     }
+    const bad = scanned > 0 && failed === scanned;
     return NextResponse.json(
-      { guides },
-      { headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" } }
+      { guides, scanned, failed },
+      { headers: { "Cache-Control": bad ? "no-store" : "public, s-maxage=3600, stale-while-revalidate=86400" } }
     );
   } catch (e) {
     return failFrom(e);

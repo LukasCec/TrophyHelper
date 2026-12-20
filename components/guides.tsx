@@ -40,9 +40,9 @@ export function GuidesDialog({
       setRes({ status: "loading", guides: [] });
       try {
         const param = byMention ? `mention=${encodeURIComponent(text)}` : `q=${encodeURIComponent(text)}`;
-        const r = await fetch(`/api/guides?appId=${appId}&${param}&lang=${steamLang}`);
+        const r = await fetch(`/api/guides?v=2&appId=${appId}&${param}&lang=${steamLang}`);
         const j = await r.json();
-        if (!r.ok) throw new Error(j.code || "error");
+        if (!r.ok || (j.scanned > 0 && j.failed === j.scanned)) throw new Error(j.code || "busy");
         cache.set(key, j.guides);
         if (mine === seq.current) setRes({ status: "done", guides: j.guides });
       } catch (e) {
