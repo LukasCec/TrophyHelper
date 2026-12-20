@@ -11,9 +11,11 @@ export type Achievement = {
   icon: string;
   iconLocked: string;
   hidden?: boolean;
+  percent?: number | null;
   steamUnlocked: boolean;
   unlockTime: number | null;
 };
+export type Note = { text: string; url: string };
 export type AchData = { list: Achievement[]; fetchedAt: number };
 
 export type State = {
@@ -25,6 +27,8 @@ export type State = {
   achievements: Record<number, AchData>;
   // done[appId][achievementId] = true  (ručne alebo zo Steamu označené ako splnené)
   done: Record<number, Record<string, true>>;
+  // notes[appId][achievementId] = poznámka + odkaz na video guide
+  notes: Record<number, Record<string, Note>>;
 };
 
 export const EMPTY: State = {
@@ -35,6 +39,7 @@ export const EMPTY: State = {
   tracked: [],
   achievements: {},
   done: {},
+  notes: {},
 };
 
 const KEY = "trophyhelper:v1";

@@ -4,12 +4,16 @@ import { useEffect, useMemo, useState } from "react";
 import * as ToggleGroup from "@radix-ui/react-toggle-group";
 import clsx from "clsx";
 import {
-  AlertCircle, BookOpen, Check, CheckCheck, ChevronDown, EyeOff, ExternalLink, KeyRound, LayoutDashboard,
-  Library as LibraryIcon, LogOut, Plus, RefreshCw, Search, Trophy, Undo2, X,
+  AlertCircle, ArrowRight, ArrowUpDown, BookOpen, Check, CheckCheck, ChevronDown, Eye, EyeOff, ExternalLink, Gem,
+  KeyRound, LayoutDashboard, Library as LibraryIcon, LogOut, Play, Plus, RefreshCw, Search, StickyNote, Target,
+  Trophy, Undo2, X,
 } from "lucide-react";
-import { useStore, type Game, type Achievement, type Profile } from "@/lib/store";
+import { useStore, type Game, type Achievement, type Note, type Profile } from "@/lib/store";
 import { LANGS, useI18n, type Dict } from "@/lib/i18n";
-import { Bar, Button, Check2, ConfirmDialog, Input, KeyDialog, LangMenu, Menu, MenuLink, Tip } from "@/components/ui";
+import {
+  Bar, Button, Check2, ConfirmDialog, Input, KeyDialog, LangMenu, Menu, MenuLink, MenuRadioGroup, MenuRadioItem,
+  NoteDialog, Tip, normalizeUrl,
+} from "@/components/ui";
 
 const header = (id: number) => `https://cdn.akamai.steamstatic.com/steam/apps/${id}/header.jpg`;
 const google = (q: string) => `https://www.google.com/search?q=${encodeURIComponent(q)}`;
@@ -84,7 +88,7 @@ export default function Home() {
       const r = await api<Omit<Profile, "input">>(`/api/resolve?input=${encodeURIComponent(input.trim())}`, key);
       const p: Profile = { steamId: r.steamId, name: r.name, avatar: r.avatar, url: r.url, input: input.trim() };
       const changed = state.profile?.steamId !== p.steamId;
-      update((s) => (changed ? { ...s, profile: p, library: [], tracked: [], achievements: {}, done: {} } : { ...s, profile: p }));
+      update((s) => (changed ? { ...s, profile: p, library: [], tracked: [], achievements: {}, done: {}, notes: {} } : { ...s, profile: p }));
       await loadLibrary(p, key);
       setView("library");
     } catch (err) {
@@ -289,6 +293,15 @@ export default function Home() {
               game={active}
               data={achievements[active.appId]}
               doneMap={done[active.appId] || {}}
+              notes={state.notes[active.appId] || {}}
+              onNote={(id, note) =>
+                update((s) => {
+                  const n = { ...(s.notes[active.appId] || {}) };
+                  if (note) n[id] = note;
+                  else delete n[id];
+                  return { ...s, notes: { ...s.notes, [active.appId]: n } };
+                })
+              }
               onToggle={(id) =>
                 update((s) => {
                   const d = { ...(s.done[active.appId] || {}) };
@@ -335,6 +348,8 @@ function ErrorBanner({ msg, onClose, className }: { msg: string; onClose: () => 
 }
 
 /* ---------- Prehľad ---------- */
+type GameSort = "remaining" | "progress" | "name";
+
 function Overview({
   tracked, gameById, achievements, done, open, goLibrary,
 }: {
@@ -342,13 +357,29 @@ function Overview({
   open: (id: number) => void; goLibrary: () => void;
 }) {
   const { t } = useI18n();
-  const totals = tracked.reduce(
-    (acc, id) => {
-      const p = progress(id, achievements, done);
-      return { done: acc.done + p.done, total: acc.total + p.total, complete: acc.complete + (p.total && p.done === p.total ? 1 : 0) };
-    },
+  const [sort, setSort] = useState<GameSort>("remaining");
+
+  const rows = tracked.map((id) => {
+    const p = progress(id, achievements, done);
+    const left = p.total - p.done;
+    // dokončené a nenačítané hry idú pri "najmenej chýba" na koniec
+    const rank = p.total === 0 ? 1e9 + 1 : left === 0 ? 1e9 : left;
+    return { id, name: gameById.get(id)?.name ?? String(id), p, left, rank };
+  });
+
+  const totals = rows.reduce(
+    (acc, r) => ({ done: acc.done + r.p.done, total: acc.total + r.p.total, complete: acc.complete + (r.p.total && r.left === 0 ? 1 : 0) }),
     { done: 0, total: 0, complete: 0 }
   );
+
+  const sorted = [...rows].sort((a, b) =>
+    sort === "name" ? a.name.localeCompare(b.name)
+    : sort === "progress" ? b.p.pct - a.p.pct || a.rank - b.rank
+    : a.rank - b.rank || b.p.pct - a.p.pct
+  );
+
+  // najbližšia hra k 100 %
+  const next = rows.filter((r) => r.p.total > 0 && r.left > 0).sort((a, b) => a.left - b.left || b.p.pct - a.p.pct)[0];
 
   if (tracked.length === 0)
     return (
@@ -379,23 +410,57 @@ function Overview({
         ))}
       </div>
 
-      <div className="mt-8 grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
-        {tracked.map((id) => {
-          const p = progress(id, achievements, done);
-          return (
-            <button key={id} onClick={() => open(id)} className="overflow-hidden rounded-lg border border-border bg-surface text-left transition-colors hover:border-border-strong">
-              <img src={header(id)} alt="" className="aspect-[460/215] w-full object-cover" />
-              <div className="p-3.5">
-                <div className="truncate font-medium">{gameById.get(id)?.name ?? id}</div>
-                <Bar value={p.pct} className="my-2.5" />
-                <div className="flex justify-between text-xs tabular-nums text-subtle">
-                  <span>{p.done} / {p.total}</span>
-                  <span className={p.pct === 100 ? "text-success" : ""}>{p.pct}%</span>
-                </div>
+      {next && (
+        <button
+          onClick={() => open(next.id)}
+          className="mt-6 flex w-full items-center gap-4 rounded-lg border border-accent/40 bg-accent/5 p-3 text-left transition-colors hover:bg-accent/10"
+        >
+          <img src={header(next.id)} alt="" className="hidden aspect-[460/215] w-36 rounded-md object-cover sm:block" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-accent">
+              <Target className="size-3.5" /> {t("nextUp")}
+            </div>
+            <div className="mt-1 truncate text-base font-semibold">{next.name}</div>
+            <div className="mt-0.5 text-[13px] text-subtle">{t("nextUpLeft", { n: next.left })}</div>
+            <Bar value={next.p.pct} className="mt-2.5 max-w-sm" />
+          </div>
+          <span className="hidden items-center gap-1 text-[13px] font-medium sm:flex">{t("open")} <ArrowRight className="size-4" /></span>
+        </button>
+      )}
+
+      <div className="mb-3 mt-8 flex items-center justify-between">
+        <div className="text-xs font-medium uppercase tracking-wider text-subtle">{t("statGames")}</div>
+        <Menu
+          trigger={
+            <Button variant="ghost" size="sm">
+              <ArrowUpDown className="size-4" /> {t("sortGames")}:{" "}
+              {t(sort === "remaining" ? "sortRemaining" : sort === "progress" ? "sortProgress" : "sortName")}
+              <ChevronDown className="size-3.5 opacity-60" />
+            </Button>
+          }
+        >
+          <MenuRadioGroup value={sort} onValueChange={(v) => setSort(v as GameSort)}>
+            <MenuRadioItem value="remaining">{t("sortRemaining")}</MenuRadioItem>
+            <MenuRadioItem value="progress">{t("sortProgress")}</MenuRadioItem>
+            <MenuRadioItem value="name">{t("sortName")}</MenuRadioItem>
+          </MenuRadioGroup>
+        </Menu>
+      </div>
+
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
+        {sorted.map(({ id, name, p, left }) => (
+          <button key={id} onClick={() => open(id)} className="overflow-hidden rounded-lg border border-border bg-surface text-left transition-colors hover:border-border-strong">
+            <img src={header(id)} alt="" className="aspect-[460/215] w-full object-cover" />
+            <div className="p-3.5">
+              <div className="truncate font-medium">{name}</div>
+              <Bar value={p.pct} className="my-2.5" />
+              <div className="flex justify-between text-xs tabular-nums text-subtle">
+                <span>{p.done} / {p.total}{p.total > 0 && left > 0 && ` · ${t("remaining", { n: left })}`}</span>
+                <span className={p.pct === 100 ? "text-success" : ""}>{p.pct}%</span>
               </div>
-            </button>
-          );
-        })}
+            </div>
+          </button>
+        ))}
       </div>
     </>
   );
@@ -465,31 +530,65 @@ function SearchBox({ value, onChange, placeholder }: { value: string; onChange: 
 }
 
 /* ---------- Detail hry ---------- */
+type AchSort = "default" | "rarest" | "common";
+
+function RarityBadge({ percent }: { percent: number }) {
+  const { t } = useI18n();
+  const ultra = percent < 5;
+  const rare = percent < 15;
+  return (
+    <span
+      title={t("percent", { p: percent })}
+      className={clsx(
+        "inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-[11px] font-medium tabular-nums",
+        ultra ? "border-amber-500/50 bg-amber-500/10 text-amber-500" : rare ? "border-accent/40 bg-accent/10 text-accent" : "border-border text-subtle"
+      )}
+    >
+      {ultra && <Gem className="size-3" />}
+      {percent}%{ultra ? ` · ${t("rareUltra")}` : rare ? ` · ${t("rareRare")}` : ""}
+    </span>
+  );
+}
+
 function GameView({
-  game, data, doneMap, onToggle, onBulk, onSync, onUntrack,
+  game, data, doneMap, notes, onToggle, onBulk, onNote, onSync, onUntrack,
 }: {
   game: Game;
   data?: { list: Achievement[]; fetchedAt: number };
   doneMap: Record<string, true>;
+  notes: Record<string, Note>;
   onToggle: (id: string) => void;
   onBulk: (ids: string[], value: boolean) => void;
+  onNote: (id: string, note: Note | null) => void;
   onSync: () => Promise<void>;
   onUntrack: () => void;
 }) {
   const { t, lang } = useI18n();
   const [filter, setFilter] = useState<"all" | "todo" | "done">("all");
+  const [sort, setSort] = useState<AchSort>("default");
   const [q, setQ] = useState("");
   const [syncing, setSyncing] = useState(false);
+  const [revealed, setRevealed] = useState<Record<string, true>>({});
   const list = data?.list ?? [];
   const doneCount = list.filter((a) => doneMap[a.id]).length;
   const pct = list.length ? Math.round((doneCount / list.length) * 100) : 0;
+  const hasRarity = list.some((a) => typeof a.percent === "number");
 
-  const shown = list.filter((a) => {
-    if (filter === "done" && !doneMap[a.id]) return false;
-    if (filter === "todo" && doneMap[a.id]) return false;
-    const s = q.toLowerCase();
-    return !s || a.name.toLowerCase().includes(s) || a.description.toLowerCase().includes(s);
-  });
+  const shown = list
+    .filter((a) => {
+      if (filter === "done" && !doneMap[a.id]) return false;
+      if (filter === "todo" && doneMap[a.id]) return false;
+      const s = q.toLowerCase();
+      return !s || a.name.toLowerCase().includes(s) || a.description.toLowerCase().includes(s);
+    })
+    .sort((a, b) => {
+      if (sort === "default") return 0;
+      const pa = a.percent ?? Infinity, pb = b.percent ?? Infinity; // bez dát nakoniec
+      if (pa === pb) return 0;
+      if (pa === Infinity) return 1;
+      if (pb === Infinity) return -1;
+      return sort === "rarest" ? pa - pb : pb - pa;
+    });
 
   return (
     <>
@@ -536,6 +635,24 @@ function GameView({
           ))}
         </ToggleGroup.Root>
         <SearchBox value={q} onChange={setQ} placeholder={t("searchAch")} />
+        {hasRarity && (
+          <Menu
+            align="start"
+            trigger={
+              <Button size="sm">
+                <ArrowUpDown className="size-4" />
+                {t(sort === "default" ? "sortDefault" : sort === "rarest" ? "sortRarest" : "sortCommon")}
+                <ChevronDown className="size-3.5 opacity-60" />
+              </Button>
+            }
+          >
+            <MenuRadioGroup value={sort} onValueChange={(v) => setSort(v as AchSort)}>
+              <MenuRadioItem value="default">{t("sortDefault")}</MenuRadioItem>
+              <MenuRadioItem value="rarest">{t("sortRarest")}</MenuRadioItem>
+              <MenuRadioItem value="common">{t("sortCommon")}</MenuRadioItem>
+            </MenuRadioGroup>
+          </Menu>
+        )}
         <div className="ml-auto flex gap-1">
           <Button size="sm" variant="ghost" onClick={() => onBulk(shown.map((a) => a.id), true)}><CheckCheck className="size-4" /> {t("markShown")}</Button>
           <Button size="sm" variant="ghost" onClick={() => onBulk(shown.map((a) => a.id), false)}><Undo2 className="size-4" /> {t("unmarkShown")}</Button>
@@ -545,20 +662,81 @@ function GameView({
       <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
         {shown.map((a) => {
           const d = !!doneMap[a.id];
+          const note = notes[a.id];
+          const concealed = !!a.hidden && !d && !revealed[a.id];
+          const videoUrl = note?.url ? normalizeUrl(note.url) : null;
           return (
             <div key={a.id} className="flex items-center gap-4 px-4 py-3 transition-colors hover:bg-hover/60">
               <img src={a.icon || a.iconLocked} alt="" loading="lazy" className={clsx("size-12 shrink-0 rounded-md", !d && "opacity-50 grayscale")} />
               <div className="min-w-0 flex-1">
-                <div className="font-medium">{a.name}</div>
-                {a.description ? (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-medium">{a.name}</span>
+                  {typeof a.percent === "number" && <RarityBadge percent={a.percent} />}
+                </div>
+
+                {concealed ? (
+                  <div className="mt-0.5 flex items-center gap-2 text-[13px] text-subtle">
+                    <EyeOff className="size-3.5" />
+                    <span className="italic">{t("hidden")}</span>
+                    <button
+                      onClick={() => setRevealed((r) => ({ ...r, [a.id]: true }))}
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium text-foreground hover:bg-hover"
+                    >
+                      <Eye className="size-3.5" /> {t("reveal")}
+                    </button>
+                  </div>
+                ) : a.description ? (
                   <div className="text-[13px] text-subtle">{a.description}</div>
-                ) : (
-                  <div className="flex items-center gap-1.5 text-[13px] italic text-subtle"><EyeOff className="size-3.5" /> {t("hidden")}</div>
+                ) : a.hidden ? (
+                  <div className="text-[13px] italic text-subtle">{t("noDescription")}</div>
+                ) : null}
+
+                {note?.text && (
+                  <div className="mt-1.5 flex items-start gap-1.5 border-l-2 border-accent/60 pl-2 text-[13px]">
+                    <StickyNote className="mt-0.5 size-3.5 shrink-0 text-accent" />
+                    <span className="whitespace-pre-wrap break-words">{note.text}</span>
+                  </div>
                 )}
                 {a.unlockTime && a.steamUnlocked && (
                   <div className="mt-0.5 text-xs text-subtle/80">{t("unlockedOn", { date: new Date(a.unlockTime * 1000).toLocaleDateString(LANGS[lang].locale) })}</div>
                 )}
               </div>
+
+              {videoUrl && (
+                <Tip label={t("openVideo")}>
+                  <a
+                    href={videoUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={t("openVideo")}
+                    className="grid size-8 place-items-center rounded-md text-accent transition-colors hover:bg-hover"
+                  >
+                    <Play className="size-4" />
+                  </a>
+                </Tip>
+              )}
+              <NoteDialog
+                title={note ? t("editNote") : t("addNote")}
+                subtitle={`${game.name} · ${a.name}`}
+                initial={note}
+                labels={{
+                  text: t("noteText"), placeholder: t("notePlaceholder"), url: t("noteUrl"),
+                  save: t("save"), cancel: t("cancel"), del: t("delete"), invalidUrl: t("invalidUrl"),
+                }}
+                onSave={(n) => onNote(a.id, n)}
+                trigger={
+                  <button
+                    aria-label={note ? t("editNote") : t("addNote")}
+                    title={note ? t("editNote") : t("addNote")}
+                    className={clsx(
+                      "grid size-8 place-items-center rounded-md transition-colors hover:bg-hover",
+                      note ? "text-accent" : "text-subtle hover:text-foreground"
+                    )}
+                  >
+                    <StickyNote className="size-4" />
+                  </button>
+                }
+              />
               <Tip label={t("guide")}>
                 <a
                   href={google(`${game.name} "${a.name}" achievement guide`)}

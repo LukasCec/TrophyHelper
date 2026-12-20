@@ -213,3 +213,101 @@ export function KeyDialog({
     </Dialog.Root>
   );
 }
+
+/* ---------- Radio menu ---------- */
+export function MenuRadioGroup({
+  value, onValueChange, children,
+}: { value: string; onValueChange: (v: string) => void; children: React.ReactNode }) {
+  return <Dropdown.RadioGroup value={value} onValueChange={onValueChange}>{children}</Dropdown.RadioGroup>;
+}
+export function MenuRadioItem({ value, children }: { value: string; children: React.ReactNode }) {
+  return (
+    <Dropdown.RadioItem value={value} className={clsx(menuItem, "justify-between gap-6")}>
+      <span>{children}</span>
+      <Dropdown.ItemIndicator><Check className="size-3.5" /></Dropdown.ItemIndicator>
+    </Dropdown.RadioItem>
+  );
+}
+
+/* ---------- Poznámka k achievementu ---------- */
+export function normalizeUrl(raw: string): string | null {
+  const v = raw.trim();
+  if (!v) return "";
+  try {
+    const u = new URL(/^https?:\/\//i.test(v) ? v : `https://${v}`);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function NoteDialog({
+  trigger, title, subtitle, initial, labels, onSave,
+}: {
+  trigger: React.ReactNode;
+  title: string;
+  subtitle: string;
+  initial: { text: string; url: string } | undefined;
+  labels: { text: string; placeholder: string; url: string; save: string; cancel: string; del: string; invalidUrl: string };
+  onSave: (note: { text: string; url: string } | null) => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const [text, setText] = React.useState("");
+  const [url, setUrl] = React.useState("");
+  const urlOk = normalizeUrl(url) !== null;
+
+  return (
+    <Dialog.Root
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (o) { setText(initial?.text ?? ""); setUrl(initial?.url ?? ""); }
+      }}
+    >
+      <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className={overlay} />
+        <Dialog.Content className={dialogBox}>
+          <Dialog.Title className="text-base font-semibold">{title}</Dialog.Title>
+          <Dialog.Description className="mt-0.5 truncate text-[13px] text-subtle">{subtitle}</Dialog.Description>
+          <form
+            className="mt-4 flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const u = normalizeUrl(url);
+              if (u === null) return;
+              onSave(text.trim() || u ? { text: text.trim(), url: u } : null);
+              setOpen(false);
+            }}
+          >
+            <label className="flex flex-col gap-1.5 text-[13px] text-subtle">
+              {labels.text}
+              <textarea
+                autoFocus
+                rows={3}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder={labels.placeholder}
+                className="resize-none rounded-md border border-border-strong bg-surface px-3 py-2 text-[14px] text-foreground placeholder:text-subtle/70 focus-visible:border-accent focus-visible:outline-none"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5 text-[13px] text-subtle">
+              {labels.url}
+              <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://youtube.com/…" />
+              {!urlOk && <span className="text-danger">{labels.invalidUrl}</span>}
+            </label>
+            <div className="mt-1 flex items-center gap-2">
+              {initial && (
+                <Button type="button" variant="danger" onClick={() => { onSave(null); setOpen(false); }}>{labels.del}</Button>
+              )}
+              <div className="ml-auto flex gap-2">
+                <Dialog.Close asChild><Button type="button">{labels.cancel}</Button></Dialog.Close>
+                <Button variant="primary" disabled={!urlOk}>{labels.save}</Button>
+              </div>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

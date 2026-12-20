@@ -10,7 +10,7 @@ type Schema = {
   };
 };
 type Player = {
-  playerstats?: { success?: boolean; achievements?: { apiname: string; achieved: number; unlocktime: number }[] };
+  playerstats?: { success?: boolean; achievements?: { apiname: string; achieved: number; unlocktime: number; description?: string }[] };
 };
 
 // Achievementy hry (ikona, názov, popis) + stav odomknutia na Steame.
@@ -35,22 +35,37 @@ export async function GET(req: NextRequest) {
 
     // Stav odomknutia – ak je profil/hra súkromná, necháme všetko ako nesplnené.
     const unlocked = new Map<string, number>();
+    const playerDesc = new Map<string, string>();
     let playerOk = true;
     try {
       const p = await fetchJson<Player>(
         `https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/?key=${key}&steamid=${steamId}&appid=${appId}&l=${lang}`
       );
-      for (const a of p.playerstats?.achievements ?? []) if (a.achieved) unlocked.set(a.apiname, a.unlocktime);
+      for (const a of p.playerstats?.achievements ?? []) {
+        if (a.achieved) unlocked.set(a.apiname, a.unlocktime);
+        // Schéma skrýva popis tajných achievementov, hráčov endpoint ho zvyčajne vráti.
+        if (a.description) playerDesc.set(a.apiname, a.description);
+      }
     } catch {
       playerOk = false;
     }
+
+    // Globálna vzácnosť (verejný endpoint bez kľúča).
+    const percent = new Map<string, number>();
+    try {
+      const g = await fetchJson<{ achievementpercentages?: { achievements?: { name: string; percent: number | string }[] } }>(
+        `https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=${appId}`
+      );
+      for (const a of g.achievementpercentages?.achievements ?? []) percent.set(a.name, Number(a.percent));
+    } catch {}
 
     return NextResponse.json({
       playerOk,
       achievements: defs.map((d) => ({
         id: d.name,
         name: d.displayName,
-        description: d.description || "",
+        description: d.description || playerDesc.get(d.name) || "",
+        percent: percent.has(d.name) ? Math.round((percent.get(d.name) as number) * 10) / 10 : null,
         hidden: !!d.hidden,
         icon: d.icon,
         iconLocked: d.icongray,
