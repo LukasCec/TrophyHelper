@@ -30,6 +30,21 @@ async function list(appId: string, q: string, lang: string): Promise<Guide[]> {
 
 const norm = (s: string) => s.toLowerCase().replace(/[’'`]/g, "'").replace(/\s+/g, " ");
 
+const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Pozícia názvu achievementu v texte. Krátke / jednoslovné názvy ("Protected", "Blessed") sú bežné slová,
+ * preto sa pri nich vyžaduje presný zápis (veľké písmeno) a celé slovo, nech sa nechytajú náhodné vety.
+ */
+function findName(text: string, name: string): number {
+  const short = name.split(/\s+/).length < 2 || name.length < 12;
+  if (short) {
+    const m = new RegExp(`(?<![\\p{L}\\p{N}])${esc(name)}(?![\\p{L}\\p{N}])`, "u").exec(text);
+    return m ? m.index : -1;
+  }
+  return norm(text).indexOf(norm(name));
+}
+
 /** Nájde v texte guidu zmienku o achievemente a vráti okolitý úryvok. */
 async function mention(g: Guide, name: string, lang: string): Promise<Guide | null> {
   try {
@@ -43,7 +58,7 @@ async function mention(g: Guide, name: string, lang: string): Promise<Guide | nu
     const html = await res.text();
     const body = html.split('class="subSection detailBox"').slice(1).map((x) => x.replace(/^[^<]*>/, "")).join(" ") || html;
     const text = decodeEntities(body.replace(/<br\s*\/?>/gi, " ").replace(/<\/(div|p|li|h\d)>/gi, " "));
-    const at = norm(text).indexOf(norm(name));
+    const at = findName(text, name);
     if (at < 0) return null;
     const from = Math.max(0, at - 120);
     const snippet = (from > 0 ? "…" : "") + text.slice(from, at + name.length + 280).trim() + "…";
