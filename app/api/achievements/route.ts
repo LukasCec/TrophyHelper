@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchJson, getKey, isSteamId64 } from "@/lib/steam";
+import { fail, failFrom, fetchJson, getKey, isSteamId64 } from "@/lib/steam";
 
 type Schema = {
   game?: {
@@ -18,24 +18,27 @@ export async function GET(req: NextRequest) {
   const steamId = req.nextUrl.searchParams.get("steamId") || "";
   const appId = req.nextUrl.searchParams.get("appId") || "";
   if (!isSteamId64(steamId) || !/^\d+$/.test(appId))
-    return NextResponse.json({ error: "Neplatné parametre." }, { status: 400 });
+    return fail("bad_params", 400);
+  const lang = ["english", "german", "russian", "spanish"].includes(req.nextUrl.searchParams.get("lang") || "")
+    ? req.nextUrl.searchParams.get("lang")
+    : "english";
   const key = getKey(req);
-  if (!key) return NextResponse.json({ error: "Chýba Steam Web API kľúč." }, { status: 401 });
+  if (!key) return fail("no_key", 401);
 
   try {
     const schema = await fetchJson<Schema>(
-      `https://api.steampowered.com/ISteamUserStats/GetSchemaForGame/v2/?key=${key}&appid=${appId}&l=english`
+      `https://api.steampowered.com/ISteamUserStats/GetSchemaForGame/v2/?key=${key}&appid=${appId}&l=${lang}`
     );
     const defs = schema.game?.availableGameStats?.achievements ?? [];
     if (defs.length === 0)
-      return NextResponse.json({ error: "Táto hra nemá žiadne achievementy." }, { status: 404 });
+      return fail("no_ach", 404);
 
     // Stav odomknutia – ak je profil/hra súkromná, necháme všetko ako nesplnené.
     const unlocked = new Map<string, number>();
     let playerOk = true;
     try {
       const p = await fetchJson<Player>(
-        `https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/?key=${key}&steamid=${steamId}&appid=${appId}&l=english`
+        `https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/?key=${key}&steamid=${steamId}&appid=${appId}&l=${lang}`
       );
       for (const a of p.playerstats?.achievements ?? []) if (a.achieved) unlocked.set(a.apiname, a.unlocktime);
     } catch {
@@ -47,7 +50,8 @@ export async function GET(req: NextRequest) {
       achievements: defs.map((d) => ({
         id: d.name,
         name: d.displayName,
-        description: d.description || (d.hidden ? "Skrytý achievement" : ""),
+        description: d.description || "",
+        hidden: !!d.hidden,
         icon: d.icon,
         iconLocked: d.icongray,
         steamUnlocked: unlocked.has(d.name),
@@ -55,6 +59,6 @@ export async function GET(req: NextRequest) {
       })),
     });
   } catch (e) {
-    return NextResponse.json({ error: (e as Error).message }, { status: 502 });
+    return failFrom(e);
   }
 }

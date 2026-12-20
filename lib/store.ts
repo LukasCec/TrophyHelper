@@ -10,6 +10,7 @@ export type Achievement = {
   description: string;
   icon: string;
   iconLocked: string;
+  hidden?: boolean;
   steamUnlocked: boolean;
   unlockTime: number | null;
 };

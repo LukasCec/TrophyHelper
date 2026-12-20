@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchJson, getKey, isSteamId64 } from "@/lib/steam";
+import { fail, failFrom, fetchJson, getKey, isSteamId64 } from "@/lib/steam";
 
 // Zoznam vlastnených hier (vyžaduje API kľúč a verejné "Game details").
 export async function GET(req: NextRequest) {
   const steamId = req.nextUrl.searchParams.get("steamId") || "";
-  if (!isSteamId64(steamId)) return NextResponse.json({ error: "Neplatné SteamID." }, { status: 400 });
+  if (!isSteamId64(steamId)) return fail("bad_params", 400);
   const key = getKey(req);
-  if (!key) return NextResponse.json({ error: "Chýba Steam Web API kľúč." }, { status: 401 });
+  if (!key) return fail("no_key", 401);
 
   try {
     const r = await fetchJson<{
@@ -20,15 +20,9 @@ export async function GET(req: NextRequest) {
       .sort((a, b) => a.name.localeCompare(b.name));
 
     if (games.length === 0)
-      return NextResponse.json(
-        {
-          error:
-            "Nenašli sa žiadne hry. Na Steame nastav Profil → Upraviť → Súkromie → „Game details“ na Public.",
-        },
-        { status: 403 }
-      );
+      return fail("no_games", 403);
     return NextResponse.json({ games });
   } catch (e) {
-    return NextResponse.json({ error: (e as Error).message }, { status: 502 });
+    return failFrom(e);
   }
 }

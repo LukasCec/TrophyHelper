@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchJson, fetchText, getKey, isSteamId64, tag } from "@/lib/steam";
+import { fail, failFrom, fetchJson, fetchText, getKey, isSteamId64, tag } from "@/lib/steam";
 
 // Z URL / vanity mena / SteamID64 vyrobí profil (steamId, meno, avatar).
 export async function GET(req: NextRequest) {
   const input = (req.nextUrl.searchParams.get("input") || "").trim();
-  if (!input) return NextResponse.json({ error: "Zadaj URL profilu." }, { status: 400 });
+  if (!input) return fail("bad_input", 400);
 
   let steamId: string | null = null;
   let vanity: string | null = null;
@@ -17,10 +17,7 @@ export async function GET(req: NextRequest) {
   else if (/^[A-Za-z0-9_-]{2,64}$/.test(input)) vanity = input;
 
   if (!steamId && !vanity)
-    return NextResponse.json(
-      { error: "Neplatná URL. Použi napr. https://steamcommunity.com/id/meno alebo /profiles/7656119..." },
-      { status: 400 }
-    );
+    return fail("bad_url", 400);
 
   try {
     // Vanity -> SteamID64 cez verejný XML profil (nepotrebuje kľúč), s fallbackom na Web API.
@@ -37,7 +34,7 @@ export async function GET(req: NextRequest) {
         if (r.response.success === 1) steamId = r.response.steamid ?? null;
       }
     }
-    if (!steamId) return NextResponse.json({ error: "Profil sa nenašiel." }, { status: 404 });
+    if (!steamId) return fail("not_found", 404);
 
     let name = steamId;
     let avatar = "";
@@ -66,6 +63,6 @@ export async function GET(req: NextRequest) {
       url: `https://steamcommunity.com/profiles/${steamId}`,
     });
   } catch (e) {
-    return NextResponse.json({ error: (e as Error).message }, { status: 502 });
+    return failFrom(e);
   }
 }

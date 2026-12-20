@@ -1,5 +1,5 @@
 // Pomocné funkcie pre server (API routes).
-import type { NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 
 export const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
@@ -18,16 +18,20 @@ export async function fetchJson<T>(url: string): Promise<T> {
 
 export class SteamHttpError extends Error {
   status: number;
+  code: string;
   constructor(status: number) {
-    super(
-      status === 401 || status === 403
-        ? "Steam odmietol požiadavku (neplatný API kľúč alebo súkromný profil)."
-        : status === 400
-        ? "Steam vrátil chybu 400 (nesprávne parametre alebo hra bez dát)."
-        : `Steam vrátil HTTP ${status}`
-    );
+    super(`Steam HTTP ${status}`);
     this.status = status;
+    this.code = status === 401 || status === 403 ? "steam_denied" : status === 400 ? "steam_400" : "steam_http";
   }
+}
+
+/** Chyba pre klienta: len strojový kód, preklad rieši UI. */
+export function fail(code: string, status: number) {
+  return NextResponse.json({ code }, { status });
+}
+export function failFrom(e: unknown) {
+  return fail(e instanceof SteamHttpError ? e.code : "steam_http", 502);
 }
 
 /** Kľúč z hlavičky (zadáva sa v UI a drží v localStorage) alebo z .env.local. */
