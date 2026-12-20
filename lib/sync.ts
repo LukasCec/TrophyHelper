@@ -4,10 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { EMPTY, type State } from "@/lib/store";
 
 // Na server ide len toto (bez API kľúča, knižnice a cache achievementov).
-export type Synced = Pick<State, "tracked" | "done" | "notes">;
+export type Synced = Pick<State, "tracked" | "done" | "notes" | "doneAt">;
 export type SyncStatus = "off" | "loading" | "saving" | "saved" | "error";
 
-const pick = (s: State): Synced => ({ tracked: s.tracked, done: s.done, notes: s.notes });
+const pick = (s: State): Synced => ({ tracked: s.tracked, done: s.done, notes: s.notes, doneAt: s.doneAt });
 const sigOf = (x: Synced) => JSON.stringify(x);
 
 function normalize(d: unknown): Synced {
@@ -17,6 +17,7 @@ function normalize(d: unknown): Synced {
     tracked: Array.isArray(o.tracked) ? o.tracked.filter((x) => Number.isInteger(x)) : [],
     done: obj(o.done) as Synced["done"],
     notes: obj(o.notes) as Synced["notes"],
+    doneAt: obj(o.doneAt) as Synced["doneAt"],
   };
 }
 
@@ -34,6 +35,7 @@ export function mergeSynced(a: Synced, b: Synced): Synced {
     tracked: [...a.tracked, ...b.tracked.filter((id) => !a.tracked.includes(id))],
     done: merge(a.done, b.done),
     notes: merge(a.notes, b.notes),
+    doneAt: merge(a.doneAt, b.doneAt),
   };
 }
 

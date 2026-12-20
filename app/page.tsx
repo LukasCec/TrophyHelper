@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import * as ToggleGroup from "@radix-ui/react-toggle-group";
 import clsx from "clsx";
 import {
-  AlertCircle, ArrowRight, ArrowUpDown, BookOpen, Check, CheckCheck, ChevronDown, Eye, EyeOff, ExternalLink, Gem,
+  AlertCircle, ArrowRight, ArrowUpDown, BarChart3, BookOpen, Check, CheckCheck, ChevronDown, Eye, EyeOff, ExternalLink, Gem,
   Cloud, CloudOff, KeyRound, LayoutDashboard, Library as LibraryIcon, LogIn, LogOut, Play, Plus, RefreshCw, Search, StickyNote, Target,
   Trophy, Undo2, X,
 } from "lucide-react";
@@ -15,6 +15,7 @@ import {
   Bar, Button, Check2, ConfirmDialog, Input, KeyDialog, LangMenu, Menu, MenuLink, MenuRadioGroup, MenuRadioItem,
   NoteDialog, Tip, normalizeUrl,
 } from "@/components/ui";
+import { StatsView } from "@/components/stats";
 
 const header = (id: number) => `https://cdn.akamai.steamstatic.com/steam/apps/${id}/header.jpg`;
 const google = (q: string) => `https://www.google.com/search?q=${encodeURIComponent(q)}`;
@@ -50,7 +51,7 @@ export default function Home() {
   const user = cfg?.user ?? null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [view, setView] = useState<"tracked" | "library">("tracked");
+  const [view, setView] = useState<"tracked" | "library" | "stats">("tracked");
   const [activeApp, setActiveApp] = useState<number | null>(null);
 
   useEffect(() => {
@@ -101,7 +102,7 @@ export default function Home() {
       const r = await api<Omit<Profile, "input">>(`/api/resolve?input=${encodeURIComponent(input.trim())}`, key);
       const p: Profile = { steamId: r.steamId, name: r.name, avatar: r.avatar, url: r.url, input: input.trim() };
       const changed = state.profile?.steamId !== p.steamId;
-      update((s) => (changed ? { ...s, profile: p, library: [], tracked: [], achievements: {}, done: {}, notes: {} } : { ...s, profile: p }));
+      update((s) => (changed ? { ...s, profile: p, library: [], tracked: [], achievements: {}, done: {}, notes: {}, doneAt: {} } : { ...s, profile: p }));
       await loadLibrary(p, key);
       setView("library");
     } catch (err) {
@@ -318,6 +319,9 @@ export default function Home() {
           <button className={navBtn(view === "library" && !activeApp)} onClick={() => { setView("library"); setActiveApp(null); }}>
             <LibraryIcon className="size-4" /> {t("library")}
           </button>
+          <button className={navBtn(view === "stats" && !activeApp)} onClick={() => { setView("stats"); setActiveApp(null); }}>
+            <BarChart3 className="size-4" /> {t("stats")}
+          </button>
         </nav>
 
         <div className="flex min-h-0 flex-1 flex-col">
@@ -393,19 +397,31 @@ export default function Home() {
               onToggle={(id) =>
                 update((s) => {
                   const d = { ...(s.done[active.appId] || {}) };
-                  if (d[id]) delete d[id];
-                  else d[id] = true;
-                  return { ...s, done: { ...s.done, [active.appId]: d } };
+                  const at = { ...(s.doneAt[active.appId] || {}) };
+                  if (d[id]) {
+                    delete d[id];
+                    delete at[id];
+                  } else {
+                    d[id] = true;
+                    at[id] = Date.now();
+                  }
+                  return { ...s, done: { ...s.done, [active.appId]: d }, doneAt: { ...s.doneAt, [active.appId]: at } };
                 })
               }
               onBulk={(ids, value) =>
                 update((s) => {
                   const d = { ...(s.done[active.appId] || {}) };
+                  const at = { ...(s.doneAt[active.appId] || {}) };
                   for (const id of ids) {
-                    if (value) d[id] = true;
-                    else delete d[id];
+                    if (value) {
+                      if (!d[id]) at[id] = Date.now();
+                      d[id] = true;
+                    } else {
+                      delete d[id];
+                      delete at[id];
+                    }
                   }
-                  return { ...s, done: { ...s.done, [active.appId]: d } };
+                  return { ...s, done: { ...s.done, [active.appId]: d }, doneAt: { ...s.doneAt, [active.appId]: at } };
                 })
               }
               onSync={async () => {
@@ -414,6 +430,8 @@ export default function Home() {
               }}
               onUntrack={() => toggleTrack(active.appId)}
             />
+          ) : view === "stats" ? (
+            <StatsView tracked={tracked} gameById={gameById} achievements={achievements} done={done} doneAt={state.doneAt} />
           ) : view === "library" ? (
             <LibraryView library={library} tracked={tracked} onToggle={toggleTrack} />
           ) : (

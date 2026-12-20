@@ -29,6 +29,8 @@ export type State = {
   done: Record<number, Record<string, true>>;
   // notes[appId][achievementId] = poznámka + odkaz na video guide
   notes: Record<number, Record<string, Note>>;
+  // doneAt[appId][achievementId] = čas ručného označenia (ms); pre históriu a štatistiky
+  doneAt: Record<number, Record<string, number>>;
 };
 
 export const EMPTY: State = {
@@ -40,6 +42,7 @@ export const EMPTY: State = {
   achievements: {},
   done: {},
   notes: {},
+  doneAt: {},
 };
 
 const KEY = "trophyhelper:v1";
