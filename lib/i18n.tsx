@@ -12,6 +12,12 @@ export const LANGS = {
 export type Lang = keyof typeof LANGS;
 
 const en = {
+  ytTitle: "Video guides",
+  ytNone: "No videos found.",
+  ytError: "Couldn't load videos from YouTube. Use the link below.",
+  ytOpen: "Open on YouTube",
+  ytMore: "More",
+  stepGuides: "Steam guides",
   guidesFallback: "No guide for this exact achievement – showing general achievement guides for the game.",
   findGuides: "Find guides",
   bestGuides: "Best 100% guides",
@@ -166,6 +172,12 @@ const en = {
 export type Dict = typeof en;
 
 const de: Dict = {
+  ytTitle: "Video-Guides",
+  ytNone: "Keine Videos gefunden.",
+  ytError: "Videos konnten nicht geladen werden. Nutze den Link unten.",
+  ytOpen: "Auf YouTube öffnen",
+  ytMore: "Mehr",
+  stepGuides: "Steam-Guides",
   guidesFallback: "Kein Guide für genau diesen Erfolg – zeige allgemeine Erfolgs-Guides des Spiels.",
   findGuides: "Guides finden",
   bestGuides: "Beste 100%-Guides",
@@ -319,6 +331,12 @@ const de: Dict = {
 };
 
 const ru: Dict = {
+  ytTitle: "Видеогайды",
+  ytNone: "Видео не найдено.",
+  ytError: "Не удалось загрузить видео. Воспользуйся ссылкой ниже.",
+  ytOpen: "Открыть на YouTube",
+  ytMore: "Ещё",
+  stepGuides: "Гайды Steam",
   guidesFallback: "Гайда именно на это достижение нет – показаны общие гайды по достижениям игры.",
   findGuides: "Найти гайды",
   bestGuides: "Лучшие гайды на 100%",
@@ -472,6 +490,12 @@ const ru: Dict = {
 };
 
 const es: Dict = {
+  ytTitle: "Guías en vídeo",
+  ytNone: "No se encontraron vídeos.",
+  ytError: "No se pudieron cargar los vídeos. Usa el enlace de abajo.",
+  ytOpen: "Abrir en YouTube",
+  ytMore: "Más",
+  stepGuides: "Guías de Steam",
   guidesFallback: "No hay guía para este logro concreto: se muestran guías generales de logros del juego.",
   findGuides: "Buscar guías",
   bestGuides: "Mejores guías al 100%",
@@ -625,6 +649,12 @@ const es: Dict = {
 };
 
 const sk: Dict = {
+  ytTitle: "Video guidy",
+  ytNone: "Nenašli sa žiadne videá.",
+  ytError: "Videá sa nepodarilo načítať. Použi odkaz nižšie.",
+  ytOpen: "Otvoriť na YouTube",
+  ytMore: "Viac",
+  stepGuides: "Steam guidy",
   guidesFallback: "Na tento konkrétny achievement guide nie je – zobrazujem všeobecné guidy na achievementy hry.",
   findGuides: "Nájsť guidy",
   bestGuides: "Najlepšie guidy na 100 %",

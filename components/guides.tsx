@@ -2,13 +2,17 @@
 
 import * as React from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ExternalLink, RefreshCw, Search, Star, X } from "lucide-react";
+import { ExternalLink, MoreVertical, RefreshCw, Search, Star, X } from "lucide-react";
 import clsx from "clsx";
 import { LANGS, useI18n, type Dict } from "@/lib/i18n";
-import { Button, Input, overlay } from "@/components/ui";
+import { Button, Input, Menu, MenuLink, overlay } from "@/components/ui";
 import { findName, snippetAround } from "@/lib/guidematch";
 
 type Guide = { id: string; title: string; author: string; description: string; rating: number; image: string; snippet?: string };
+type Video = { id: string; title: string; channel: string; avatar: string; views: string; published: string; length: string; description: string };
+type VideoRes = { status: "loading" | "done" | "error"; videos: Video[] };
+const videoCache = new Map<string, Video[]>();
+
 type Result = { status: "loading" | "done" | "error"; guides: Guide[]; error?: string };
 
 // Cache výsledkov počas session, aby sa Steam zbytočne nezaťažoval.
@@ -52,6 +56,31 @@ export function GuidesDialog({
   const [q, setQ] = React.useState(query);
   const [res, setRes] = React.useState<Result>({ status: "loading", guides: [] });
   const seq = React.useRef(0);
+  const [vids, setVids] = React.useState<VideoRes>({ status: "loading", videos: [] });
+  const [playing, setPlaying] = React.useState<string | null>(null);
+  const vseq = React.useRef(0);
+
+  const loadVideos = React.useCallback(
+    async (text: string) => {
+      const phrase = `${gameName} ${text}${/achievement/i.test(text) ? "" : " achievement"} guide`;
+      const key = `${lang}|${phrase}`;
+      const mine = ++vseq.current;
+      setPlaying(null);
+      const hit = videoCache.get(key);
+      if (hit) return setVids({ status: "done", videos: hit });
+      setVids({ status: "loading", videos: [] });
+      try {
+        const r = await fetch(`/api/youtube?q=${encodeURIComponent(phrase)}&hl=${lang}`);
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.code || "error");
+        videoCache.set(key, j.videos);
+        if (mine === vseq.current) setVids({ status: "done", videos: j.videos });
+      } catch {
+        if (mine === vseq.current) setVids({ status: "error", videos: [] });
+      }
+    },
+    [gameName, lang]
+  );
 
   const run = React.useCallback(
     async (text: string, byMention: boolean) => {
@@ -103,13 +132,14 @@ export function GuidesDialog({
         if (o) {
           setQ(mention ?? query);
           run(mention ?? query, !!mention);
+          loadVideos(mention ?? query);
         }
       }}
     >
       <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className={overlay} />
-        <Dialog.Content className="pop fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[min(94vw,40rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-border-strong bg-surface shadow-2xl">
+        <Dialog.Content className="pop fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[min(94vw,56rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-border-strong bg-surface shadow-2xl">
           <div className="flex items-start gap-3 border-b border-border p-5 pb-4">
             <div className="min-w-0 flex-1">
               <Dialog.Title className="truncate text-base font-semibold">{title}</Dialog.Title>
@@ -124,7 +154,10 @@ export function GuidesDialog({
             className="flex gap-2 px-5 pt-4"
             onSubmit={(e) => {
               e.preventDefault();
-              if (topic) run(topic, !!mention && topic === mention);
+              if (topic) {
+                run(topic, !!mention && topic === mention);
+                loadVideos(topic);
+              }
             }}
           >
             <div className="relative flex-1">
@@ -173,6 +206,65 @@ export function GuidesDialog({
                         )}
                       </div>
                     </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          
+            <h3 className="mb-3 mt-6 text-[13px] font-medium">{t("ytTitle")}</h3>
+            {vids.status === "loading" && (
+              <div className="grid h-24 place-items-center text-subtle"><RefreshCw className="size-5 animate-spin" /></div>
+            )}
+            {vids.status === "error" && <p className="py-4 text-subtle">{t("ytError")}</p>}
+            {vids.status === "done" && vids.videos.length === 0 && <p className="py-4 text-subtle">{t("ytNone")}</p>}
+            {vids.videos.length > 0 && (
+              <ul className="flex flex-col gap-5">
+                {vids.videos.map((v) => (
+                  <li key={v.id} className="flex flex-col gap-3 sm:flex-row sm:gap-4">
+                    <div className="relative aspect-video w-full shrink-0 overflow-hidden rounded-xl bg-hover sm:w-64">
+                      {playing === v.id ? (
+                        <iframe
+                          src={`https://www.youtube-nocookie.com/embed/${v.id}?autoplay=1&rel=0`}
+                          title={v.title}
+                          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                          allowFullScreen
+                          className="absolute inset-0 size-full"
+                        />
+                      ) : (
+                        <button onClick={() => setPlaying(v.id)} className="group absolute inset-0 block size-full" aria-label={v.title}>
+                          <img src={`https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`} alt="" loading="lazy" className="size-full object-cover" />
+                          {v.length && (
+                            <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1 py-px text-xs font-medium tabular-nums text-white">{v.length}</span>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <button onClick={() => setPlaying(v.id)} className="text-left text-base font-medium leading-snug hover:underline">{v.title}</button>
+                        <Menu
+                          trigger={
+                            <button aria-label={t("ytMore")} className="grid size-8 shrink-0 place-items-center rounded-full text-subtle hover:bg-hover hover:text-foreground">
+                              <MoreVertical className="size-4" />
+                            </button>
+                          }
+                        >
+                          <MenuLink href={`https://www.youtube.com/watch?v=${v.id}`}>
+                            <ExternalLink className="size-3.5 text-subtle" /> {t("ytOpen")}
+                          </MenuLink>
+                        </Menu>
+                      </div>
+                      <div className="mt-1 text-xs text-subtle">{[v.views, v.published].filter(Boolean).join(" • ")}</div>
+                      <div className="mt-2.5 flex items-center gap-2 text-xs text-subtle">
+                        {v.avatar ? (
+                          <img src={v.avatar} alt="" loading="lazy" className="size-6 rounded-full" />
+                        ) : (
+                          <span className="size-6 rounded-full bg-hover" />
+                        )}
+                        <span className="truncate">{v.channel}</span>
+                      </div>
+                      {v.description && <p className="mt-2.5 line-clamp-2 text-xs text-subtle">{v.description}</p>}
+                    </div>
                   </li>
                 ))}
               </ul>
