@@ -956,6 +956,7 @@ function GameView({
                 appId={game.appId}
                 gameName={game.name}
                 query={a.name}
+                mention={a.name}
                 title={`${a.name} · ${game.name}`}
                 trigger={
                   <button

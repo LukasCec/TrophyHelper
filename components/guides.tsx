@@ -7,18 +7,20 @@ import clsx from "clsx";
 import { LANGS, useI18n, type Dict } from "@/lib/i18n";
 import { Button, Input, overlay } from "@/components/ui";
 
-type Guide = { id: string; title: string; author: string; description: string; rating: number; image: string };
-type Result = { status: "loading" | "done" | "error"; guides: Guide[]; error?: string; fallback?: boolean };
+type Guide = { id: string; title: string; author: string; description: string; rating: number; image: string; snippet?: string };
+type Result = { status: "loading" | "done" | "error"; guides: Guide[]; error?: string };
 
 // Cache výsledkov počas session, aby sa Steam zbytočne nezaťažoval.
-const cache = new Map<string, { guides: Guide[]; fallback: boolean }>();
+const cache = new Map<string, Guide[]>();
 
 export function GuidesDialog({
-  appId, gameName, query, title, trigger,
+  appId, gameName, query, mention, title, trigger,
 }: {
   appId: number;
   gameName: string;
   query: string;
+  /** názov achievementu: hľadá sa jeho zmienka v texte guidov */
+  mention?: string;
   title: string;
   trigger: React.ReactNode;
 }) {
@@ -30,28 +32,19 @@ export function GuidesDialog({
   const seq = React.useRef(0);
 
   const run = React.useCallback(
-    async (text: string) => {
-      const key = `${appId}|${steamLang}|${text}`;
+    async (text: string, byMention: boolean) => {
+      const key = `${appId}|${steamLang}|${byMention ? "m:" : "q:"}${text}`;
       const mine = ++seq.current;
       const hit = cache.get(key);
-      if (hit) return setRes({ status: "done", guides: hit.guides, fallback: hit.fallback });
+      if (hit) return setRes({ status: "done", guides: hit });
       setRes({ status: "loading", guides: [] });
       try {
-        const get = async (x: string): Promise<Guide[]> => {
-          const r = await fetch(`/api/guides?appId=${appId}&q=${encodeURIComponent(x)}&lang=${steamLang}`);
-          const j = await r.json();
-          if (!r.ok) throw new Error(j.code || "error");
-          return j.guides;
-        };
-        let guides = await get(text);
-        let fallback = false;
-        // Pri konkrétnom achievemente často nič nie je: ukáž všeobecné guidy na achievementy hry.
-        if (!guides.length && text.toLowerCase() !== "achievement") {
-          guides = await get("achievement");
-          fallback = guides.length > 0;
-        }
-        cache.set(key, { guides, fallback });
-        if (mine === seq.current) setRes({ status: "done", guides, fallback });
+        const param = byMention ? `mention=${encodeURIComponent(text)}` : `q=${encodeURIComponent(text)}`;
+        const r = await fetch(`/api/guides?appId=${appId}&${param}&lang=${steamLang}`);
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.code || "error");
+        cache.set(key, j.guides);
+        if (mine === seq.current) setRes({ status: "done", guides: j.guides });
       } catch (e) {
         if (mine === seq.current) setRes({ status: "error", guides: [], error: (e as Error).message });
       }
@@ -73,8 +66,8 @@ export function GuidesDialog({
       onOpenChange={(o) => {
         setOpen(o);
         if (o) {
-          setQ(query);
-          run(query);
+          setQ(mention ?? query);
+          run(mention ?? query, !!mention);
         }
       }}
     >
@@ -96,7 +89,7 @@ export function GuidesDialog({
             className="flex gap-2 px-5 pt-4"
             onSubmit={(e) => {
               e.preventDefault();
-              if (topic) run(topic);
+              if (topic) run(topic, !!mention && topic === mention);
             }}
           >
             <div className="relative flex-1">
@@ -112,9 +105,6 @@ export function GuidesDialog({
             )}
             {res.status === "error" && <p className="py-8 text-center text-subtle">{t("guidesError")}</p>}
             {res.status === "done" && res.guides.length === 0 && <p className="py-8 text-center text-subtle">{t("guidesNone")}</p>}
-            {res.status === "done" && res.fallback && (
-              <p className="mb-3 rounded-md bg-hover px-3 py-2 text-[13px] text-subtle">{t("guidesFallback")}</p>
-            )}
             {res.status === "done" && res.guides.length > 0 && (
               <ul className="flex flex-col gap-2.5">
                 {res.guides.map((g) => (
@@ -141,7 +131,11 @@ export function GuidesDialog({
                             </span>
                           )}
                         </div>
-                        {g.description && <p className="mt-1 line-clamp-2 text-[13px] text-subtle">{g.description}</p>}
+                        {g.snippet ? (
+                          <p className="mt-1.5 line-clamp-4 border-l-2 border-accent/60 pl-2 text-[13px]">{g.snippet}</p>
+                        ) : (
+                          g.description && <p className="mt-1 line-clamp-2 text-[13px] text-subtle">{g.description}</p>
+                        )}
                       </div>
                     </a>
                   </li>
