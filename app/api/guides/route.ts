@@ -45,27 +45,56 @@ function findName(text: string, name: string): number {
   return norm(text).indexOf(norm(name));
 }
 
-/** Nájde v texte guidu zmienku o achievemente a vráti okolitý úryvok. */
-async function mention(g: Guide, name: string, lang: string): Promise<Guide | null> {
+// Texty guidov sa držia v pamäti (jedna inštancia), aby sa každý guide stiahol zo Steamu len raz.
+const texts = new Map<string, { text: string; at: number }>();
+const TTL = 6 * 3600_000;
+
+async function guideText(id: string, lang: string): Promise<string | null> {
+  const key = `${id}|${lang}`;
+  const hit = texts.get(key);
+  if (hit && Date.now() - hit.at < TTL) return hit.text;
   try {
-    const ctl = AbortSignal.timeout(6000);
-    const res = await fetch(`https://steamcommunity.com/sharedfiles/filedetails/?id=${g.id}&l=${lang}`, {
+    const res = await fetch(`https://steamcommunity.com/sharedfiles/filedetails/?id=${id}&l=${lang}`, {
       headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0 Safari/537.36" },
       cache: "no-store",
-      signal: ctl,
+      signal: AbortSignal.timeout(6000),
     });
-    if (!res.ok) return null;
+    if (!res.ok) return null; // napr. 429 – nabudúce sa skúsi znova
     const html = await res.text();
     const body = html.split('class="subSection detailBox"').slice(1).map((x) => x.replace(/^[^<]*>/, "")).join(" ") || html;
     const text = decodeEntities(body.replace(/<br\s*\/?>/gi, " ").replace(/<\/(div|p|li|h\d)>/gi, " "));
-    const at = findName(text, name);
-    if (at < 0) return null;
-    const from = Math.max(0, at - 120);
-    const snippet = (from > 0 ? "…" : "") + text.slice(from, at + name.length + 280).trim() + "…";
-    return { ...g, snippet };
+    if (texts.size > 300) texts.clear();
+    texts.set(key, { text, at: Date.now() });
+    return text;
   } catch {
     return null;
   }
+}
+
+/** Nájde v texte guidu zmienku o achievemente a vráti okolitý úryvok. */
+async function mention(g: Guide, name: string, lang: string): Promise<Guide | null> {
+  const text = await guideText(g.id, lang);
+  if (!text) return null;
+  const at = findName(text, name);
+  if (at < 0) return null;
+  const from = Math.max(0, at - 120);
+  const snippet = (from > 0 ? "…" : "") + text.slice(from, at + name.length + 280).trim() + "…";
+  return { ...g, snippet };
+}
+
+/** Spracuje položky s obmedzenou súbežnosťou, aby Steam neodpovedal 429. */
+async function pooled<T, R>(items: T[], size: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(size, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]);
+      }
+    })
+  );
+  return out;
 }
 
 // Guidy hry zo Steamu. S `mention` hľadá v texte najlepších guidov zmienku o konkrétnom achievemente.
@@ -87,7 +116,8 @@ export async function GET(req: NextRequest) {
       ]);
       const pool = new Map<string, Guide>();
       for (const g of [...a, ...b, ...c]) if (!pool.has(g.id)) pool.set(g.id, g);
-      const found = (await Promise.all([...pool.values()].slice(0, 14).map((g) => mention(g, name, lang)))).filter(
+      const ranked = [...pool.values()].sort((x, y) => y.rating - x.rating).slice(0, 12);
+      const found = (await pooled(ranked, 3, (g) => mention(g, name, lang))).filter(
         (g): g is Guide => !!g
       );
       guides = found.sort((x, y) => y.rating - x.rating).slice(0, 6);
