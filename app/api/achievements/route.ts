@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fail, failFrom, fetchJson, getKey, isSteamId64 } from "@/lib/steam";
+import { fail, failFrom, fetchJson, fetchText, getKey, isSteamId64 } from "@/lib/steam";
 
 type Schema = {
   game?: {
@@ -50,6 +50,26 @@ export async function GET(req: NextRequest) {
       playerOk = false;
     }
 
+    // Popisy skrytých achievementov API nevracia; verejná stránka hry ich má vložené v JSON.
+    const pageDesc = new Map<string, string>();
+    if (defs.some((d) => !(d.description || playerDesc.get(d.name)))) {
+      try {
+        const html = await fetchText(`https://steamcommunity.com/stats/${appId}/achievements/?l=${lang}`);
+        const re =
+          /\\?"api_name\\?":\\?"([^"\\]+)\\?",\\?"name\\?":\\?"(?:(?!api_name)[\s\S])*?\\?",\\?"description\\?":\\?"((?:(?!api_name)[\s\S])*?)\\?",\\?"hidden\\?"/g;
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(html))) {
+          const text = m[2]
+            .replace(/\\+"/g, '"')
+            .replace(/\\+u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+            .replace(/\\+[nr]/g, " ")
+            .replace(/\\+\//g, "/")
+            .trim();
+          if (text) pageDesc.set(m[1], text);
+        }
+      } catch {}
+    }
+
     // Globálna vzácnosť (verejný endpoint bez kľúča).
     const percent = new Map<string, number>();
     try {
@@ -64,7 +84,7 @@ export async function GET(req: NextRequest) {
       achievements: defs.map((d) => ({
         id: d.name,
         name: d.displayName,
-        description: d.description || playerDesc.get(d.name) || "",
+        description: d.description || playerDesc.get(d.name) || pageDesc.get(d.name) || "",
         percent: percent.has(d.name) ? Math.round((percent.get(d.name) as number) * 10) / 10 : null,
         hidden: !!d.hidden,
         icon: d.icon,
