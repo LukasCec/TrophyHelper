@@ -31,6 +31,8 @@ export type State = {
   notes: Record<number, Record<string, Note>>;
   // doneAt[appId][achievementId] = čas ručného označenia (ms); pre históriu a štatistiky
   doneAt: Record<number, Record<string, number>>;
+  // tags[appId][achievementId] = štítky ("!názov" = zamietnutý návrh)
+  tags: Record<number, Record<string, string[]>>;
 };
 
 export const EMPTY: State = {
@@ -43,6 +45,7 @@ export const EMPTY: State = {
   done: {},
   notes: {},
   doneAt: {},
+  tags: {},
 };
 
 const KEY = "trophyhelper:v1";

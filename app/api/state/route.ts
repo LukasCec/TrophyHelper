@@ -49,11 +49,12 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ code: "bad_request" }, { status: 400 });
   const { tracked, done, notes } = body.data;
   const doneAt = isObj(body.data.doneAt) ? body.data.doneAt : {};
+  const tags = isObj(body.data.tags) ? body.data.tags : {};
   if (!Array.isArray(tracked) || !tracked.every((x) => Number.isInteger(x)) || !isObj(done) || !isObj(notes))
     return NextResponse.json({ code: "bad_request" }, { status: 400 });
 
   // Ukladáme len známe polia (bez API kľúča, knižnice a cache achievementov).
-  const data = JSON.stringify({ tracked, done, notes, doneAt });
+  const data = JSON.stringify({ tracked, done, notes, doneAt, tags });
   const base = Math.max(0, Math.floor(body.baseRevision));
 
   try {

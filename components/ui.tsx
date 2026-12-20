@@ -155,8 +155,8 @@ export function LangMenu() {
 }
 
 /* ---------- Dialogs ---------- */
-const overlay = "fixed inset-0 z-40 bg-black/60";
-const dialogBox =
+export const overlay = "fixed inset-0 z-40 bg-black/60";
+export const dialogBox =
   "pop fixed left-1/2 top-1/2 z-50 w-[min(92vw,26rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border-strong bg-surface p-5 shadow-2xl";
 
 export function ConfirmDialog({
@@ -309,5 +309,22 @@ export function NoteDialog({
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/* ---------- Checkbox menu item (menu ostane otvorené) ---------- */
+export function MenuCheckboxItem({
+  checked, onCheckedChange, children,
+}: { checked: boolean; onCheckedChange: (v: boolean) => void; children: React.ReactNode }) {
+  return (
+    <Dropdown.CheckboxItem
+      checked={checked}
+      onCheckedChange={onCheckedChange}
+      onSelect={(e) => e.preventDefault()}
+      className={clsx(menuItem, "justify-between gap-6")}
+    >
+      <span>{children}</span>
+      <Dropdown.ItemIndicator><Check className="size-3.5" /></Dropdown.ItemIndicator>
+    </Dropdown.CheckboxItem>
   );
 }

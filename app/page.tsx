@@ -6,16 +6,18 @@ import clsx from "clsx";
 import {
   AlertCircle, ArrowRight, ArrowUpDown, BarChart3, BookOpen, Check, CheckCheck, ChevronDown, Eye, EyeOff, ExternalLink, Gem,
   Cloud, CloudOff, KeyRound, LayoutDashboard, Library as LibraryIcon, LogIn, LogOut, Play, Plus, RefreshCw, Search, StickyNote, Target,
-  Trophy, Undo2, X,
+  Trophy, Undo2, X, ListChecks, Tag as TagIcon,
 } from "lucide-react";
 import { useStore, type Game, type Achievement, type Note, type Profile } from "@/lib/store";
 import { LANGS, useI18n, type Dict } from "@/lib/i18n";
 import { useAccountSync } from "@/lib/sync";
 import {
-  Bar, Button, Check2, ConfirmDialog, Input, KeyDialog, LangMenu, Menu, MenuLink, MenuRadioGroup, MenuRadioItem,
+  Bar, Button, Check2, ConfirmDialog, Input, KeyDialog, LangMenu, Menu, MenuCheckboxItem, MenuLink, MenuRadioGroup, MenuRadioItem,
   NoteDialog, Tip, normalizeUrl,
 } from "@/components/ui";
 import { StatsView } from "@/components/stats";
+import { GuidesDialog } from "@/components/guides";
+import { GROUPS, TAGS, planGroup, splitTags, type Group, type Tag } from "@/lib/tags";
 
 const header = (id: number) => `https://cdn.akamai.steamstatic.com/steam/apps/${id}/header.jpg`;
 const google = (q: string) => `https://www.google.com/search?q=${encodeURIComponent(q)}`;
@@ -102,7 +104,7 @@ export default function Home() {
       const r = await api<Omit<Profile, "input">>(`/api/resolve?input=${encodeURIComponent(input.trim())}`, key);
       const p: Profile = { steamId: r.steamId, name: r.name, avatar: r.avatar, url: r.url, input: input.trim() };
       const changed = state.profile?.steamId !== p.steamId;
-      update((s) => (changed ? { ...s, profile: p, library: [], tracked: [], achievements: {}, done: {}, notes: {}, doneAt: {} } : { ...s, profile: p }));
+      update((s) => (changed ? { ...s, profile: p, library: [], tracked: [], achievements: {}, done: {}, notes: {}, doneAt: {}, tags: {} } : { ...s, profile: p }));
       await loadLibrary(p, key);
       setView("library");
     } catch (err) {
@@ -386,6 +388,15 @@ export default function Home() {
               data={achievements[active.appId]}
               doneMap={done[active.appId] || {}}
               notes={state.notes[active.appId] || {}}
+              tags={state.tags[active.appId] || {}}
+              onTags={(id, list) =>
+                update((s) => {
+                  const m = { ...(s.tags[active.appId] || {}) };
+                  if (list.length) m[id] = list;
+                  else delete m[id];
+                  return { ...s, tags: { ...s.tags, [active.appId]: m } };
+                })
+              }
               onNote={(id, note) =>
                 update((s) => {
                   const n = { ...(s.notes[active.appId] || {}) };
@@ -657,12 +668,14 @@ function RarityBadge({ percent }: { percent: number }) {
 }
 
 function GameView({
-  game, data, doneMap, notes, onToggle, onBulk, onNote, onSync, onUntrack,
+  game, data, doneMap, notes, tags, onTags, onToggle, onBulk, onNote, onSync, onUntrack,
 }: {
   game: Game;
   data?: { list: Achievement[]; fetchedAt: number };
   doneMap: Record<string, true>;
   notes: Record<string, Note>;
+  tags: Record<string, string[]>;
+  onTags: (id: string, tags: string[]) => void;
   onToggle: (id: string) => void;
   onBulk: (ids: string[], value: boolean) => void;
   onNote: (id: string, note: Note | null) => void;
@@ -673,6 +686,8 @@ function GameView({
   const [filter, setFilter] = useState<"all" | "todo" | "done">("all");
   const [sort, setSort] = useState<AchSort>("default");
   const [q, setQ] = useState("");
+  const [plan, setPlan] = useState(false);
+  const [tagFilter, setTagFilter] = useState<Tag | "all">("all");
   const [syncing, setSyncing] = useState(false);
   const [revealed, setRevealed] = useState<Record<string, true>>({});
   const list = data?.list ?? [];
@@ -680,14 +695,35 @@ function GameView({
   const pct = list.length ? Math.round((doneCount / list.length) * 100) : 0;
   const hasRarity = list.some((a) => typeof a.percent === "number");
 
+  // štítky: pri skrytých (neodkrytých) nenavrhujeme nič z popisu
+  const tagInfo = (a: Achievement) => {
+    const hiddenNow = !!a.hidden && !doneMap[a.id] && !revealed[a.id];
+    const r = splitTags(tags[a.id], hiddenNow ? { name: "", description: "" } : a);
+    return r;
+  };
+  const toggleTag = (a: Achievement, tag: Tag, on: boolean) => {
+    const cur = tags[a.id] ?? [];
+    const { suggested } = tagInfo(a);
+    let next = cur.filter((x) => x !== tag && x !== `!${tag}`);
+    if (on) next = [...next, tag];
+    else if (suggested.includes(tag) || cur.includes(tag)) next = [...next, `!${tag}`];
+    onTags(a.id, next);
+  };
+
   const shown = list
     .filter((a) => {
-      if (filter === "done" && !doneMap[a.id]) return false;
-      if (filter === "todo" && doneMap[a.id]) return false;
+      if (plan) {
+        if (doneMap[a.id]) return false;
+      } else {
+        if (filter === "done" && !doneMap[a.id]) return false;
+        if (filter === "todo" && doneMap[a.id]) return false;
+      }
+      if (tagFilter !== "all" && !tagInfo(a).all.includes(tagFilter)) return false;
       const s = q.toLowerCase();
       return !s || a.name.toLowerCase().includes(s) || a.description.toLowerCase().includes(s);
     })
     .sort((a, b) => {
+      if (plan) return (b.percent ?? 0) - (a.percent ?? 0); // najľahšie (najbežnejšie) prvé
       if (sort === "default") return 0;
       const pa = a.percent ?? Infinity, pb = b.percent ?? Infinity; // bez dát nakoniec
       if (pa === pb) return 0;
@@ -695,6 +731,13 @@ function GameView({
       if (pb === Infinity) return -1;
       return sort === "rarest" ? pa - pb : pb - pa;
     });
+
+  const sections: { key: string; items: Achievement[] }[] = plan
+    ? GROUPS.map((g: Group) => ({
+        key: g,
+        items: shown.filter((a) => planGroup(tagInfo(a).all, a.percent) === g),
+      })).filter((g) => g.items.length)
+    : [{ key: "all", items: shown }];
 
   return (
     <>
@@ -715,6 +758,13 @@ function GameView({
                 </MenuLink>
               ))}
             </Menu>
+            <GuidesDialog
+              appId={game.appId}
+              gameName={game.name}
+              query="100% achievement"
+              title={`${t("bestGuides")} · ${game.name}`}
+              trigger={<Button size="sm"><Search className="size-4" /> {t("bestGuides")}</Button>}
+            />
             <Button size="sm" disabled={syncing} onClick={async () => { setSyncing(true); await onSync(); setSyncing(false); }}>
               <RefreshCw className={clsx("size-4", syncing && "animate-spin")} /> {syncing ? t("syncing") : t("sync")}
             </Button>
@@ -724,7 +774,10 @@ function GameView({
       </div>
 
       <div className="mb-3 mt-8 flex flex-wrap items-center gap-3">
-        <ToggleGroup.Root
+        <Button size="sm" variant={plan ? "primary" : "secondary"} onClick={() => setPlan((v) => !v)} aria-pressed={plan}>
+          <ListChecks className="size-4" /> {t("planOn")}
+        </Button>
+        {!plan && <ToggleGroup.Root
           type="single"
           value={filter}
           onValueChange={(v) => v && setFilter(v as typeof filter)}
@@ -739,9 +792,23 @@ function GameView({
               {t(f === "all" ? "fAll" : f === "todo" ? "fTodo" : "fDone")}
             </ToggleGroup.Item>
           ))}
-        </ToggleGroup.Root>
+        </ToggleGroup.Root>}
         <SearchBox value={q} onChange={setQ} placeholder={t("searchAch")} />
-        {hasRarity && (
+        <Menu
+          align="start"
+          trigger={
+            <Button size="sm">
+              <TagIcon className="size-4" /> {tagFilter === "all" ? t("tagFilterAll") : t(`tag_${tagFilter}` as keyof Dict)}
+              <ChevronDown className="size-3.5 opacity-60" />
+            </Button>
+          }
+        >
+          <MenuRadioGroup value={tagFilter} onValueChange={(v) => setTagFilter(v as Tag | "all")}>
+            <MenuRadioItem value="all">{t("tagFilterAll")}</MenuRadioItem>
+            {TAGS.map((x) => <MenuRadioItem key={x} value={x}>{t(`tag_${x}` as keyof Dict)}</MenuRadioItem>)}
+          </MenuRadioGroup>
+        </Menu>
+        {hasRarity && !plan && (
           <Menu
             align="start"
             trigger={
@@ -765,8 +832,16 @@ function GameView({
         </div>
       </div>
 
+      {plan && <p className="mb-4 text-[13px] text-subtle">{t("planHint")}</p>}
+      {sections.map((sec) => (
+      <section key={sec.key} className="mb-6">
+        {plan && (
+          <h2 className="mb-2 flex items-baseline gap-2 text-[13px] font-medium">
+            {t(`group_${sec.key}` as keyof Dict)} <span className="tabular-nums text-subtle">{sec.items.length}</span>
+          </h2>
+        )}
       <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
-        {shown.map((a) => {
+        {sec.items.map((a) => {
           const d = !!doneMap[a.id];
           const note = notes[a.id];
           const concealed = !!a.hidden && !d && !revealed[a.id];
@@ -778,6 +853,19 @@ function GameView({
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="font-medium">{a.name}</span>
                   {typeof a.percent === "number" && <RarityBadge percent={a.percent} />}
+                  {tagInfo(a).manual.map((x) => (
+                    <span key={x} className="rounded-full border border-border-strong px-1.5 py-px text-[11px] text-foreground/80">{t(`tag_${x}` as keyof Dict)}</span>
+                  ))}
+                  {tagInfo(a).suggested.map((x) => (
+                    <button
+                      key={x}
+                      title={t("tagSuggested")}
+                      onClick={() => toggleTag(a, x, true)}
+                      className="rounded-full border border-dashed border-border-strong px-1.5 py-px text-[11px] text-subtle transition-colors hover:border-accent hover:text-foreground"
+                    >
+                      {t(`tag_${x}` as keyof Dict)}
+                    </button>
+                  ))}
                 </div>
 
                 {concealed ? (
@@ -821,6 +909,27 @@ function GameView({
                   </a>
                 </Tip>
               )}
+              <Menu
+                align="end"
+                trigger={
+                  <button
+                    aria-label={t("tagsMenu")}
+                    title={t("tagsMenu")}
+                    className={clsx(
+                      "grid size-8 place-items-center rounded-md transition-colors hover:bg-hover",
+                      tagInfo(a).manual.length ? "text-accent" : "text-subtle hover:text-foreground"
+                    )}
+                  >
+                    <TagIcon className="size-4" />
+                  </button>
+                }
+              >
+                {TAGS.map((x) => (
+                  <MenuCheckboxItem key={x} checked={tagInfo(a).all.includes(x)} onCheckedChange={(v) => toggleTag(a, x, v)}>
+                    {t(`tag_${x}` as keyof Dict)}
+                  </MenuCheckboxItem>
+                ))}
+              </Menu>
               <NoteDialog
                 title={note ? t("editNote") : t("addNote")}
                 subtitle={`${game.name} · ${a.name}`}
@@ -843,23 +952,33 @@ function GameView({
                   </button>
                 }
               />
-              <Tip label={t("guide")}>
-                <a
-                  href={google(`${game.name} "${a.name}" achievement guide`)}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={t("guide")}
-                  className="grid size-8 place-items-center rounded-md text-subtle transition-colors hover:bg-hover hover:text-foreground"
-                >
-                  <BookOpen className="size-4" />
-                </a>
-              </Tip>
+              <GuidesDialog
+                appId={game.appId}
+                gameName={game.name}
+                query={a.name}
+                title={`${a.name} · ${game.name}`}
+                trigger={
+                  <button
+                    aria-label={t("findGuides")}
+                    title={t("findGuides")}
+                    className="grid size-8 place-items-center rounded-md text-subtle transition-colors hover:bg-hover hover:text-foreground"
+                  >
+                    <BookOpen className="size-4" />
+                  </button>
+                }
+              />
               <Check2 checked={d} onCheckedChange={() => onToggle(a.id)} label={t("markDone")} />
             </div>
           );
         })}
-        {shown.length === 0 && <div className="p-6 text-center text-subtle">{t("noAch")}</div>}
       </div>
+      </section>
+      ))}
+      {shown.length === 0 && (
+        <div className="rounded-lg border border-border bg-surface p-6 text-center text-subtle">
+          {plan && !q && tagFilter === "all" ? t("planEmpty") : t("noAch")}
+        </div>
+      )}
     </>
   );
 }
